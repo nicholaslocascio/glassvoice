@@ -179,22 +179,58 @@
     .head-canvas-wrap {
       position: relative;
       width: 100%;
-      background: #000;
+      height: 470px;
+      background: #020305;
     }
-    .head-canvas {
+    @media (max-width: 700px) {
+      .head-canvas-wrap { height: 340px; }
+    }
+    #head3d-mount {
       width: 100%;
-      height: auto;
-      max-height: 460px;
-      display: block;
+      height: 100%;
+      cursor: grab;
     }
-    .head-canvas.interactive {
-      cursor: crosshair;
-      touch-action: none;
+    #head3d-mount:active { cursor: grabbing; }
+    .head-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      pointer-events: none;
     }
+    .hud-overlay {
+      position: absolute;
+      right: 18px;
+      bottom: 14px;
+      display: flex;
+      gap: 20px;
+      pointer-events: none;
+      text-align: right;
+    }
+    .hud-stat .hk {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+    .hud-stat .hv {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+    }
+    .hud-stat .hv.mint { color: var(--mint); }
+    .hud-stat .hv.sky { color: var(--sky); }
     .stage-hint {
       position: absolute;
       left: 16px;
-      bottom: 12px;
+      bottom: 14px;
       font-family: var(--mono);
       font-size: 11px;
       color: var(--dim);
@@ -653,14 +689,21 @@
   </header>
 
   <main class="console">
-    <!-- ===================== SHARED ABOVE-THE-FOLD HEAD STAGE ===================== -->
+    <!-- ===================== SHARED ABOVE-THE-FOLD 3D GLASS HEAD STAGE ===================== -->
     <section class="stage-frame" id="hero-stage">
       <div class="stage-top">
-        <div class="body-pills" id="quick-body-pills">
-          <button type="button" class="body-pill active" data-quick-spk="jerry" data-quick-style="default" data-quick-fold="14.5" data-quick-tract="88">Male</button>
-          <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="default" data-quick-fold="11.1" data-quick-tract="81">Female</button>
-          <button type="button" class="body-pill" data-quick-spk="thomas_bass" data-quick-style="default" data-quick-fold="19.5" data-quick-tract="96">Bass</button>
-          <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="whisper" data-quick-fold="11.1" data-quick-tract="81">Whisper</button>
+        <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+          <div class="body-pills" id="head-view-pills">
+            <button type="button" class="body-pill active" data-head-mode="glass">3D Glass</button>
+            <button type="button" class="body-pill" data-head-mode="explode">Explode 83 Muscles</button>
+            <button type="button" class="body-pill" data-head-mode="cutaway">Cutaway</button>
+          </div>
+          <div class="body-pills" id="quick-body-pills">
+            <button type="button" class="body-pill active" data-quick-spk="jerry" data-quick-style="default" data-quick-fold="14.5" data-quick-tract="88">Male</button>
+            <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="default" data-quick-fold="11.1" data-quick-tract="81">Female</button>
+            <button type="button" class="body-pill" data-quick-spk="thomas_bass" data-quick-style="default" data-quick-fold="19.5" data-quick-tract="96">Bass</button>
+            <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="whisper" data-quick-fold="11.1" data-quick-tract="81">Whisper</button>
+          </div>
         </div>
         <div class="stage-status">
           <div class="engine-toggle" id="engine-toggle" role="group" aria-label="Inference engine">
@@ -673,8 +716,15 @@
       </div>
 
       <div class="head-canvas-wrap">
-        <canvas id="main-head-canvas" class="head-canvas" width="1120" height="470"></canvas>
-        <div class="stage-hint" id="stage-hint">Press Speak below · 100% 3D physical airflow, zero neural vocoder</div>
+        <div id="head3d-mount"></div>
+        <div class="head-loading" id="head3d-loading">Loading 3D Glass Head &amp; 83 anatomical muscles…</div>
+        <div class="stage-hint" id="stage-hint">Drag 3D head to orbit · Scroll to zoom · Press Speak below</div>
+        <div class="hud-overlay">
+          <div class="hud-stat"><div class="hk">Air Pressure</div><div class="hv mint" id="hud-sup">0.0</div></div>
+          <div class="hud-stat"><div class="hk">Lips</div><div class="hv" id="hud-lip">NEUTRAL</div></div>
+          <div class="hud-stat"><div class="hk">Velum</div><div class="hv" id="hud-vel">SHUT</div></div>
+          <div class="hud-stat"><div class="hk">State</div><div class="hv sky" id="hud-state">READY</div></div>
+        </div>
       </div>
     </section>
 
@@ -1039,6 +1089,7 @@
     </footer>
   </main>
 
-  <script src="playground-app.js?v=4"></script>
+  <script type="module" src="head3d.js?v=1"></script>
+  <script src="playground-app.js?v=5"></script>
 </body>
 </html>

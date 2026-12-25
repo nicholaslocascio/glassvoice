@@ -610,6 +610,28 @@ async function ensureInverseModel() {
   }
 }
 
+const STRIPS_LEN = 3 + 11 * 32; // exact match to Simulation.frame() in src/lab/simulation.ts
+
+function captureWasmFrame(w) {
+  const mem = w.memory.buffer;
+  const baseLen = w.view_len();
+  const base = new Float32Array(mem, w.view(), baseLen);
+  const walls = w.lining ? w.lining() : 0;
+  const body = w.dimensions ? w.dimensions() : 0;
+  const strips = w.cross_sections ? w.cross_sections() : 0;
+  const extra = w.base_contact ? w.base_contact() : 0;
+  const afterWalls = baseLen + (walls ? 10 : 0);
+  const afterBody = afterWalls + (body ? 5 : 0);
+  const totalLen = afterBody + (strips ? STRIPS_LEN : 0) + (extra ? 4 : 0);
+  const out = new Float32Array(totalLen);
+  out.set(base);
+  if (walls) out.set(new Float32Array(mem, walls, 10), baseLen);
+  if (body) out.set(new Float32Array(mem, body, 5), afterWalls);
+  if (strips) out.set(new Float32Array(mem, strips, STRIPS_LEN), afterBody);
+  if (extra) out.set(new Float32Array(mem, extra, 4), totalLen - 4);
+  return out;
+}
+
 function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperMode) {
   // 1. Set all default + V12_BASE + speaker preset parameters before start()
   for (let i = 0; i < simSpecs.length; i++) {
@@ -654,9 +676,16 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.start(RATE, 2, true);
 
   const outPcm = new Float32Array(T * STEP);
-  const traceFrames = Math.ceil(T / 2); // 50 Hz visual trace
+  const traceFrames = Math.ceil(T / 2); // 50 Hz muscle trace
   const traceCtrl = new Float32Array(traceFrames * NCTRL);
   const traceScans = new Uint8Array(traceFrames);
+
+  // Full 3D anatomical pose frames at 25 Hz (every 4th 10 ms step) for real Three.js HeadModel!
+  const poseStep = 4;
+  const poseCount = Math.ceil(T / poseStep);
+  let poseStride = 0;
+  let poseBuf = null;
+  const poseScans = new Uint8Array(poseCount);
 
   const totalRows = T + PRE;
   let lastPct = -1;
@@ -673,16 +702,36 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
         traceCtrl.set(ctrl.subarray(t * NCTRL, (t + 1) * NCTRL), tf * NCTRL);
         traceScans[tf] = scans[t];
       }
+      if ((t % poseStep) === 0) {
+        const pf = (t / poseStep) | 0;
+        const fr = captureWasmFrame(simWasm);
+        if (!poseBuf) {
+          poseStride = fr.length;
+          poseBuf = new Float32Array(poseCount * poseStride);
+        }
+        poseBuf.set(fr, pf * poseStride);
+        poseScans[pf] = scans[t];
+      }
     }
     const pct = Math.floor(((r + 1) / totalRows) * 100);
     if (pct >= lastPct + 8 || r === totalRows - 1) {
       lastPct = pct;
-      postMessage({ type: "progress", pct, stage: "Simulating 3D vocal-tract physics (v26)…" });
+      postMessage({ type: "progress", pct, stage: "Simulating 3D vocal-tract physics…" });
     }
   }
 
   const wavBuf = encodeWav16(outPcm, whisperMode ? 0.068 : 0.085);
-  return { wavBuf, durationS: outPcm.length / RATE, traceCtrl, traceScans, traceFrames };
+  return {
+    wavBuf,
+    durationS: outPcm.length / RATE,
+    traceCtrl,
+    traceScans,
+    traceFrames,
+    poseBuf: poseBuf || new Float32Array(0),
+    poseScans,
+    poseCount,
+    poseStride,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -692,6 +741,23 @@ self.onmessage = async (ev) => {
   const msg = ev.data || {};
   const id = msg.id || 0;
   try {
+    if (msg.cmd === "idlePose") {
+      await ensureSim();
+      for (let i = 0; i < simSpecs.length; i++) simWasm.set(i, simSpecs[i].default);
+      for (const [k, v] of Object.entries(V12_BASE)) {
+        const idx = simSpecIdx[k];
+        if (idx !== undefined) simWasm.set(idx, v);
+      }
+      simWasm.set(simSpecIdx["Scan"], 0);
+      simWasm.set(simSpecIdx["Jaw"], 2.0);
+      simWasm.set(simSpecIdx["Support"], 0.0);
+      simWasm.start(RATE, 2, true);
+      simWasm.render(STEP);
+      const frame = captureWasmFrame(simWasm);
+      postMessage({ type: "result", id, cmd: "idlePose", scan: 0, frame }, [frame.buffer]);
+      return;
+    }
+
     if (msg.cmd === "preload") {
       await ensureTTSModels();
       postMessage({ type: "ready", id, ttsReady: true, invReady: invLoaded });
@@ -770,8 +836,12 @@ self.onmessage = async (ev) => {
           traceCtrl: sim.traceCtrl,
           traceScans: sim.traceScans,
           traceFrames: sim.traceFrames,
+          poseBuf: sim.poseBuf,
+          poseScans: sim.poseScans,
+          poseCount: sim.poseCount,
+          poseStride: sim.poseStride,
         },
-        [sim.wavBuf, sim.traceCtrl.buffer, sim.traceScans.buffer]
+        [sim.wavBuf, sim.traceCtrl.buffer, sim.traceScans.buffer, sim.poseBuf.buffer, sim.poseScans.buffer]
       );
       return;
     }
@@ -821,8 +891,12 @@ self.onmessage = async (ev) => {
           traceCtrl: sim.traceCtrl,
           traceScans: sim.traceScans,
           traceFrames: sim.traceFrames,
+          poseBuf: sim.poseBuf,
+          poseScans: sim.poseScans,
+          poseCount: sim.poseCount,
+          poseStride: sim.poseStride,
         },
-        [sim.wavBuf, sim.traceCtrl.buffer, sim.traceScans.buffer]
+        [sim.wavBuf, sim.traceCtrl.buffer, sim.traceScans.buffer, sim.poseBuf.buffer, sim.poseScans.buffer]
       );
       return;
     }

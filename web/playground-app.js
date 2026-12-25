@@ -1,14 +1,13 @@
-/* Glassvoice Head-First In-Browser Playground Controller
- * Orchestrates:
- *   1. Shared luminous obsidian Glass Head + Frontal Circular Lip-Horn Canvas (inspired by chimera.audio)
- *   2. Web Worker SIMD WASM engine (playground-worker.js)
- *   3. Real-Time Moving 3D Vocal-Tract Musical Instrument (drag head OR 2D vowel pad + piano + whisper)
- *   4. In-Browser FastSolver Voice-to-Body Morph */
+/* Glassvoice Real 3D WebGL Playground Controller
+ * Drives the genuine Three.js + HeadModel 3D Glass Head (83 muscles, glass skin,
+ * skull, mandible, tongue, soft palate, circular lips, vibrating 2-layer vocal folds)
+ * directly from live 48 kHz Moving 3D WASM physics frames! */
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
   const NCTRL = 26;
+  const STRIPS_LEN = 3 + 11 * 32;
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
   function hzToNote(hz) {
@@ -18,335 +17,36 @@
     return `${Math.round(hz)} Hz (${name}${oct})`;
   }
 
-  // ---------------------------------------------------------------------------
-  // Shared Luminous Obsidian Sagittal Glass Head + Floating Frontal Lip Horn
-  // ---------------------------------------------------------------------------
-  const headCanvas = $("main-head-canvas");
+  function captureWasmFrame(w) {
+    const mem = w.memory.buffer;
+    const baseLen = w.view_len();
+    const base = new Float32Array(mem, w.view(), baseLen);
+    const walls = w.lining ? w.lining() : 0;
+    const body = w.dimensions ? w.dimensions() : 0;
+    const strips = w.cross_sections ? w.cross_sections() : 0;
+    const extra = w.base_contact ? w.base_contact() : 0;
+    const afterWalls = baseLen + (walls ? 10 : 0);
+    const afterBody = afterWalls + (body ? 5 : 0);
+    const totalLen = afterBody + (strips ? STRIPS_LEN : 0) + (extra ? 4 : 0);
+    const out = new Float32Array(totalLen);
+    out.set(base);
+    if (walls) out.set(new Float32Array(mem, walls, 10), baseLen);
+    if (body) out.set(new Float32Array(mem, body, 5), afterWalls);
+    if (strips) out.set(new Float32Array(mem, strips, STRIPS_LEN), afterBody);
+    if (extra) out.set(new Float32Array(mem, extra, 4), totalLen - 4);
+    return out;
+  }
 
-  function drawVocalTract(canvas, ctrl, phase, labelText) {
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const W = canvas.width, H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, W, H);
-
-    // Subtle radial backlight behind the head
-    const glow = ctx.createRadialGradient(W * 0.44, H * 0.48, 20, W * 0.44, H * 0.48, H * 0.65);
-    glow.addColorStop(0, "rgba(121, 199, 255, 0.06)");
-    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
-
-    const tx = ctrl[0] || 0, ty = ctrl[1] || 0, tipX = ctrl[2] || 0, tipY = ctrl[3] || 0;
-    const rootX = ctrl[4] || 0, jaw = ctrl[6] || 0, lipGap = ctrl[7] || 0;
-    const lipRound = ctrl[8] || 0, protrude = ctrl[9] || 0, velum = ctrl[10] || 0;
-    const larynx = ctrl[13] || 0, epilx = ctrl[14] || 0;
-    const ct = ctrl[15] || 25, lca = ctrl[17] || 90, pca = ctrl[19] || 0, sup = ctrl[20] || 0;
-
-    const jawDrop = jaw * 1.75;
-    const lipClose = Math.max(-18, Math.min(18, lipGap));
-    const lipOut = Math.max(-8, Math.min(24, protrude * 1.25 + lipRound * 0.14));
-    const velOpen = Math.max(0, Math.min(1, velum / 100));
-    const larShiftY = -larynx * 1.7;
+  function updateHud(ctrl, stateText) {
+    const lipRound = ctrl[8] || 0;
+    const velum = ctrl[10] || 0;
+    const pca = ctrl[19] || 0;
+    const sup = ctrl[20] || 0;
     const isWhisper = pca > 50 && sup > 0.6;
-    const voicedGlow = isWhisper ? 0.12 : Math.max(0, Math.min(1, (sup / 9) * (lca / 100) * (1 - pca / 120)));
-
-    // Center the sagittal head facing right (like chimera.audio!)
-    ctx.save();
-    ctx.translate(W * 0.42, H * 0.04);
-    const sc = H / 455;
-    ctx.scale(sc, sc);
-
-    // 1. Cranial Wireframe Silhouette (outer + inner skull vault, facing right)
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.52)";
-    ctx.lineWidth = 2.0;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    // Outer cranium + back of neck
-    ctx.beginPath();
-    ctx.moveTo(-124, 442);
-    ctx.bezierCurveTo(-132, 345, -142, 278, -162, 232);
-    ctx.bezierCurveTo(-194, 152, -162, 42, -52, 22);
-    ctx.bezierCurveTo(44, 6, 118, 56, 128, 134);
-    // Brow + nose bridge + tip
-    ctx.lineTo(132, 162);
-    ctx.lineTo(156, 206);
-    ctx.quadraticCurveTo(160, 218, 138, 224);
-    ctx.stroke();
-
-    // Inner skull vault hairline
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.24)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-138, 214);
-    ctx.bezierCurveTo(-172, 146, -142, 56, -48, 38);
-    ctx.bezierCurveTo(36, 22, 102, 66, 112, 134);
-    ctx.bezierCurveTo(88, 150, 24, 154, -42, 184);
-    ctx.quadraticCurveTo(-92, 204, -138, 214);
-    ctx.stroke();
-
-    // Subtle eye socket
-    ctx.beginPath();
-    ctx.ellipse(98, 148, 22, 14, -0.15, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 2. Cervical Vertebrae (stacked rounded rects behind pharynx)
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.22)";
-    ctx.lineWidth = 1.3;
-    for (let i = 0; i < 6; i++) {
-      const vy = 224 + i * 35;
-      ctx.beginPath();
-      ctx.roundRect(-94, vy, 34, 24, 6);
-      ctx.stroke();
-    }
-
-    // 3. Nasal Cavity (glows warm amber when Velum opens!)
-    ctx.beginPath();
-    ctx.moveTo(118, 214);
-    ctx.bezierCurveTo(96, 166, 16, 160, -34, 182);
-    ctx.bezierCurveTo(-56, 194, -62, 222, -58, 254);
-    ctx.lineTo(-32, 248);
-    ctx.bezierCurveTo(-12, 216, 46, 208, 102, 224);
-    ctx.closePath();
-    ctx.fillStyle = `rgba(255, 184, 92, ${(0.03 + velOpen * (0.28 + voicedGlow * 0.20)).toFixed(3)})`;
-    ctx.fill();
-    ctx.strokeStyle = velOpen > 0.22 ? "rgba(255, 184, 92, 0.80)" : "rgba(121, 199, 255, 0.30)";
-    ctx.lineWidth = velOpen > 0.22 ? 1.8 : 1.2;
-    ctx.stroke();
-
-    // 4. Hard Palate & Upper Lip (facing right)
-    const uLipX = 136 + lipOut;
-    const uLipY = 248 - lipClose * 0.24;
-    ctx.strokeStyle = "#FF8CA2";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(138, 224);
-    ctx.quadraticCurveTo(136 + lipOut * 0.5, 236, uLipX, uLipY);
-    ctx.quadraticCurveTo(124, uLipY + 6, 112, 248);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.72)";
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(112, 248);
-    ctx.bezierCurveTo(86, 216, 24, 208, -18, 222);
-    ctx.stroke();
-
-    // Pharynx back wall
-    ctx.beginPath();
-    ctx.moveTo(-54, 190);
-    ctx.bezierCurveTo(-64, 240, -62, 326, -54, 438);
-    ctx.stroke();
-
-    // 5. Soft Palate / Velum
-    const velTipX = -52 + velOpen * 30;
-    const velTipY = 236 + velOpen * 34;
-    ctx.beginPath();
-    ctx.moveTo(-16, 220);
-    ctx.quadraticCurveTo(-38, 224 + velOpen * 14, velTipX, velTipY);
-    ctx.quadraticCurveTo(-34, 240 + velOpen * 14, -16, 232);
-    ctx.closePath();
-    ctx.fillStyle = velOpen > 0.22 ? "rgba(255, 184, 92, 0.42)" : "rgba(245, 245, 247, 0.16)";
-    ctx.fill();
-    ctx.strokeStyle = velOpen > 0.22 ? "#FFB85C" : "#E5E7EE";
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // 6. Lower Lip, Jaw & Chin
-    const lLipX = 134 + lipOut;
-    const lLipY = Math.max(uLipY + 3, 266 + lipClose * 0.85 + jawDrop * 0.45);
-    const chinX = 130 + lipOut * 0.2;
-    const chinY = 322 + jawDrop;
-    ctx.strokeStyle = "#FF8CA2";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(lLipX, lLipY);
-    ctx.quadraticCurveTo(138 + lipOut * 0.4, lLipY + 18, chinX, chinY);
-    ctx.stroke();
-
-    // Jaw line (coral wireframe accent)
-    ctx.strokeStyle = "rgba(255, 138, 110, 0.85)";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(116, lLipY + 26);
-    ctx.lineTo(108, chinY - 4);
-    ctx.lineTo(34, chinY - 4);
-    ctx.stroke();
-
-    // Chin -> front throat profile
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.50)";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(chinX, chinY);
-    ctx.quadraticCurveTo(96, chinY + 24, 34, 348 + jawDrop * 0.35);
-    ctx.quadraticCurveTo(16, 368, 12, 442);
-    ctx.stroke();
-
-    // 7. Tongue Contour + Internal Muscle Fan Lines (chimera-inspired luminous mint!)
-    const tTipX = 104 + tipX * 1.4 + tx * 0.85;
-    const tTipY = Math.max(226, Math.min(314, 276 - tipY * 2.3 + jawDrop * 0.5));
-    const tBladeX = 64 + tx * 1.9;
-    const tBladeY = Math.max(218, Math.min(312, 262 - ty * 2.5 + jawDrop * 0.4));
-    const tBodyX = 12 + tx * 2.1;
-    const tBodyY = Math.max(224, Math.min(316, 268 - ty * 2.4 + jawDrop * 0.28));
-    const tRootX = Math.max(-44, Math.min(10, -24 + rootX * 1.9));
-    const tRootY = 330 + larShiftY * 0.45;
-    const epigX = Math.max(-42, Math.min(2, tRootX - 8 - (epilx / 75) * 12));
-    const epigY = 358 + larShiftY * 0.85;
-
-    ctx.beginPath();
-    ctx.moveTo(96, 306 + jawDrop * 0.55);
-    ctx.quadraticCurveTo(106, (tTipY + 306 + jawDrop * 0.55) * 0.5, tTipX, tTipY);
-    ctx.bezierCurveTo(tTipX - 16, tTipY - 8, tBladeX + 20, tBladeY - 2, tBladeX, tBladeY);
-    ctx.bezierCurveTo(tBladeX - 24, tBladeY - 4, tBodyX + 18, tBodyY - 6, tBodyX, tBodyY);
-    ctx.bezierCurveTo(tBodyX - 28, tBodyY + 12, tRootX - 6, tRootY - 30, tRootX, tRootY);
-    ctx.quadraticCurveTo(epigX, epigY, -16, 384 + larShiftY);
-    ctx.lineTo(52, 342 + jawDrop * 0.35);
-    ctx.closePath();
-
-    const tGrad = ctx.createRadialGradient(42, 294, 12, 42, 294, 96);
-    tGrad.addColorStop(0, "rgba(91, 227, 182, 0.24)");
-    tGrad.addColorStop(1, "rgba(91, 227, 182, 0.04)");
-    ctx.fillStyle = tGrad;
-    ctx.fill();
-    ctx.strokeStyle = "#5BE3B6";
-    ctx.lineWidth = 2.1;
-    ctx.stroke();
-
-    // Radiating tongue muscle fibers (genioglossus fan)
-    const hubX = 76, hubY = 326 + jawDrop * 0.45;
-    ctx.strokeStyle = "rgba(91, 227, 182, 0.24)";
-    ctx.lineWidth = 1.0;
-    const fanPts = [
-      [tTipX, tTipY],
-      [(tTipX + tBladeX) * 0.5, (tTipY + tBladeY) * 0.5],
-      [tBladeX, tBladeY],
-      [(tBladeX + tBodyX) * 0.5, (tBladeY + tBodyY) * 0.5],
-      [tBodyX, tBodyY],
-      [(tBodyX + tRootX) * 0.5, (tBodyY + tRootY) * 0.5],
-      [tRootX, tRootY],
-    ];
-    for (const [fx, fy] of fanPts) {
-      ctx.beginPath();
-      ctx.moveTo(hubX, hubY);
-      ctx.quadraticCurveTo((hubX + fx) * 0.5, (hubY + fy) * 0.5 + 8, fx, fy);
-      ctx.stroke();
-    }
-
-    // Interactive tongue crosshair marker
-    const chX = (tBladeX + tBodyX) * 0.5 + 8, chY = (tBladeY + tBodyY) * 0.5 + 18;
-    ctx.strokeStyle = "#5BE3B6";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(chX, chY, 7, 0, Math.PI * 2);
-    ctx.moveTo(chX - 11, chY); ctx.lineTo(chX + 11, chY);
-    ctx.moveTo(chX, chY - 11); ctx.lineTo(chX, chY + 11);
-    ctx.stroke();
-
-    // 8. Trachea & Vibrating 2-Layer Vocal Folds
-    const glotY = 392 + larShiftY;
-    const foldOpen = Math.max(0.08, (pca / 100) * 0.95 + (1 - lca / 100) * 0.35);
-    const vib = voicedGlow > 0.08 ? Math.sin(phase * 0.85) * 4.2 * voicedGlow : 0;
-    ctx.strokeStyle = "rgba(121, 199, 255, 0.32)";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-48, glotY - 10); ctx.lineTo(-48, 446);
-    ctx.moveTo(-10, glotY - 10); ctx.lineTo(-10, 446);
-    ctx.stroke();
-
-    const foldColor = isWhisper ? "#79C7FF" : (voicedGlow > 0.12 ? "#5BE3B6" : "#4E5B6B");
-    ctx.save();
-    ctx.shadowColor = foldColor;
-    ctx.shadowBlur = isWhisper ? 12 : voicedGlow * 18;
-    ctx.fillStyle = foldColor;
-    const gapPx = 1.5 + foldOpen * 9 + Math.abs(vib);
-    ctx.beginPath();
-    ctx.ellipse(-29 - gapPx * 0.55, glotY, 12, 3.6 + (ct / 100) * 1.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(-29 + gapPx * 0.55, glotY, 12, 3.6 + (ct / 100) * 1.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 9. Animated Airflow Streamline
-    if (sup > 0.65) {
-      const alpha = Math.min(0.80, (sup / 11) * 0.72);
-      ctx.save();
-      ctx.strokeStyle = isWhisper ? `rgba(121, 199, 255, ${alpha.toFixed(2)})` : `rgba(91, 227, 182, ${alpha.toFixed(2)})`;
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash(isWhisper ? [3, 5] : [8, 7]);
-      ctx.lineDashOffset = -phase * 3.8;
-      ctx.beginPath();
-      ctx.moveTo(-29, glotY - 6);
-      ctx.quadraticCurveTo(-36, 300, 0, 240);
-      ctx.quadraticCurveTo(64, 224, (uLipX + lLipX) * 0.5 + 22, (uLipY + lLipY) * 0.5);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // 10. Right-Side Clean Minimal Readouts & Floating Frontal Lip Horn (zero boxes!)
-    const rx = W * 0.78;
-    const ly = H * 0.30;
-    const pucker = Math.max(0, Math.min(1, (lipRound + 10) / 85));
-    const spread = Math.max(0, Math.min(1, (-lipRound) / 55));
-    const openNorm = Math.max(0.12, Math.min(1.0, (lipGap + 18) / 34 + Math.max(0, jaw) * 0.015));
-    const rxOuter = 50 - pucker * 20 + spread * 10;
-    const ryOuter = 16 + openNorm * 22 + pucker * 12;
-    const rxInner = Math.max(8, rxOuter * (0.68 - pucker * 0.24));
-    const ryInner = Math.max(4, Math.min(rxInner * 1.15, openNorm * 18 + pucker * 7));
-
-    ctx.save();
-    ctx.fillStyle = "#5E636E";
-    ctx.font = "600 11px 'SF Mono', ui-monospace, Menlo, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("FRONTAL LIPS", rx, ly - 58);
-
-    // Outer lip rim
-    ctx.strokeStyle = "#FF8CA2";
-    ctx.fillStyle = "rgba(255, 140, 162, 0.16)";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.ellipse(rx, ly, rxOuter, ryOuter, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Inner oral aperture
-    ctx.fillStyle = "#000000";
-    ctx.beginPath();
-    ctx.ellipse(rx, ly, rxInner, ryInner, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = pucker > 0.5 ? "#5BE3B6" : "rgba(255, 255, 255, 0.32)";
-    ctx.lineWidth = pucker > 0.5 ? 2.0 : 1.2;
-    ctx.stroke();
-
-    const lipTag = pucker > 0.55 ? "O-RING HORN" : (spread > 0.45 ? "WIDE SPREAD" : "NEUTRAL");
-    ctx.fillStyle = pucker > 0.55 ? "#5BE3B6" : "#8E94A0";
-    ctx.font = "600 11.5px 'SF Mono', ui-monospace, Menlo, monospace";
-    ctx.fillText(lipTag, rx, ly + 62);
-    ctx.restore();
-
-    // Clean chimera-style telemetry readouts (lower-right, no clutter)
-    const tx0 = W * 0.67, ty0 = H * 0.63;
-    const drawStat = (x, y, dotCol, lbl, val, valCol) => {
-      ctx.fillStyle = dotCol;
-      ctx.beginPath();
-      ctx.arc(x, y - 4, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#6B707B";
-      ctx.font = "600 11px 'SF Mono', ui-monospace, Menlo, monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(lbl, x + 10, y);
-      ctx.fillStyle = valCol;
-      ctx.font = "600 22px -apple-system, 'SF Pro Display', sans-serif";
-      ctx.fillText(val, x, y + 28);
-    };
-
-    const jawCm = Math.max(0.1, (0.6 + jaw * 0.12)).toFixed(1);
-    drawStat(tx0, ty0, "#5BE3B6", "AIR PRESSURE", isWhisper ? "WHISPER" : `${sup.toFixed(1)}`, isWhisper ? "#79C7FF" : "#5BE3B6");
-    drawStat(tx0 + 165, ty0, "#FF8A6E", "JAW", `${jawCm} cm`, "#FF8A6E");
-    drawStat(tx0, ty0 + 72, "#FFB85C", "SOFT PALATE", velOpen > 0.25 ? `${Math.round(velum)}%` : "SHUT", velOpen > 0.25 ? "#FFB85C" : "#F5F5F7");
-    drawStat(tx0 + 165, ty0 + 72, "#79C7FF", "STATE", labelText || "READY", "#F5F5F7");
+    if ($("hud-sup")) $("hud-sup").textContent = isWhisper ? "WHISPER" : sup.toFixed(1);
+    if ($("hud-lip")) $("hud-lip").textContent = lipRound > 30 ? "O-RING HORN" : lipRound < -22 ? "WIDE SPREAD" : "NEUTRAL";
+    if ($("hud-vel")) $("hud-vel").textContent = velum > 22 ? `${Math.round(velum)}%` : "SHUT";
+    if ($("hud-state") && stateText) $("hud-state").textContent = stateText;
   }
 
   function drawMuscleTraces(canvas, traceCtrl, traceFrames, progressFrac) {
@@ -388,7 +88,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Engine Mode (Defaults to 100% In-Browser WASM)
+  // Web Worker & Real 3D Glass Head Initialization
   // ---------------------------------------------------------------------------
   let engineMode = "wasm";
   let serverAvailable = false;
@@ -399,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=2");
+      worker = new Worker("playground-worker.js?v=3");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -434,14 +134,47 @@
     });
   }
 
+  let head3d = null;
+  let idlePoseFrame = null;
+
+  async function initHead3D() {
+    const mount = $("head3d-mount");
+    const loading = $("head3d-loading");
+    try {
+      // Wait up to 4s for module script head3d.js to register window.GlassHead3D
+      for (let i = 0; i < 80 && !window.GlassHead3D; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!window.GlassHead3D) throw new Error("3D engine failed to load");
+      head3d = new window.GlassHead3D(mount);
+      // Load 3D binaries & fetch initial neutral WASM pose in parallel!
+      const [, poseRes] = await Promise.all([
+        head3d.loadAssets("head3d"),
+        callWorker({ cmd: "idlePose" }, [], null),
+      ]);
+      idlePoseFrame = poseRes.frame;
+      head3d.setFrame(poseRes.scan || 0, idlePoseFrame);
+      head3d.setMode("glass");
+      if (loading) loading.style.display = "none";
+      $("engine-status").textContent = "3D Glass Head ready · 100% local WASM";
+    } catch (err) {
+      if (loading) loading.textContent = `3D viewer unavailable: ${err.message}`;
+    }
+  }
+  initHead3D();
+
+  // 3D Head Look Mode Switcher (3D Glass / Explode 83 Muscles / Cutaway)
+  $("head-view-pills").querySelectorAll(".body-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      $("head-view-pills").querySelectorAll(".body-pill").forEach((b) => b.classList.toggle("active", b === pill));
+      if (head3d) head3d.setMode(pill.dataset.headMode);
+    });
+  });
+
   function updateEngineUI() {
     if ($("eng-wasm")) $("eng-wasm").classList.toggle("active", engineMode === "wasm");
     if ($("eng-server")) $("eng-server").classList.toggle("active", engineMode === "server");
     $("tts-go").textContent = engineMode === "wasm" ? "▶ Speak" : "▶ Speak (GPU)";
-    $("engine-status").textContent =
-      engineMode === "wasm"
-        ? "3D vocal tract · 3.5 MB motor net · local WASM"
-        : "Connected to local GPU server";
   }
 
   if ($("eng-wasm")) $("eng-wasm").addEventListener("click", () => { engineMode = "wasm"; updateEngineUI(); });
@@ -461,9 +194,7 @@
       .catch(() => {});
   }
 
-  // ---------------------------------------------------------------------------
-  // Top Body Preset Pills (sync with Speak voice + Play anatomy!)
-  // ---------------------------------------------------------------------------
+  // Top Body Preset Pills
   $("quick-body-pills").querySelectorAll(".body-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
       $("quick-body-pills").querySelectorAll(".body-pill").forEach((b) => b.classList.toggle("active", b === pill));
@@ -473,14 +204,8 @@
       const tract = pill.dataset.quickTract;
       if (spk) $("tts-speaker").value = spk;
       if (sty) $("tts-style").value = sty;
-      if (fold) {
-        $("inst-fold").value = fold;
-        $("inst-fold").dispatchEvent(new Event("input"));
-      }
-      if (tract) {
-        $("inst-tract").value = tract;
-        $("inst-tract").dispatchEvent(new Event("input"));
-      }
+      if (fold) { $("inst-fold").value = fold; $("inst-fold").dispatchEvent(new Event("input")); }
+      if (tract) { $("inst-tract").value = tract; $("inst-tract").dispatchEvent(new Event("input")); }
       const wantWhisper = sty === "whisper";
       if (activeTab === "instrument" && instWhisper !== wantWhisper) {
         $("inst-whisper").click();
@@ -494,13 +219,11 @@
     });
   });
 
-  // ---------------------------------------------------------------------------
   // Tab Navigation
-  // ---------------------------------------------------------------------------
   const HINTS = {
-    tts: "Press Speak below · 100% 3D physical airflow, zero neural vocoder",
-    instrument: "Press Play Live, then drag directly on the head or vowel pad",
-    morph: "Pick a sample clip or record your mic, then press Morph Voice",
+    tts: "Drag 3D head to orbit · Scroll to zoom · Press Speak below",
+    instrument: "Press Play Live & drag vowel pad · Orbit 3D head live",
+    morph: "Pick a sample clip or record your mic · Watch 3D head morph",
   };
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -510,27 +233,17 @@
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
       document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
       $("hero-stage").style.display = target === "gallery" ? "none" : "block";
-      headCanvas.classList.toggle("interactive", target === "instrument");
       if (HINTS[target]) $("stage-hint").textContent = HINTS[target];
       if (target !== "instrument" && instRunning) stopInstrument();
-      if (target === "instrument") {
-        applyInstrumentToWasm();
-        drawVocalTract(headCanvas, instCtrl, instPhase, instRunning ? "LIVE 48 KHZ" : "PLAY MODE");
-      } else if (target === "tts") {
-        drawVocalTract(headCanvas, neutralCtrl, 0, "READY");
-      } else if (target === "morph") {
-        drawVocalTract(headCanvas, neutralCtrl, 0, "MORPH");
-      }
+      if (target === "tts" && $("hud-state")) $("hud-state").textContent = "READY";
+      if (target === "instrument" && $("hud-state")) $("hud-state").textContent = instRunning ? "LIVE 48 KHZ" : "PLAY MODE";
+      if (target === "morph" && $("hud-state")) $("hud-state").textContent = "MORPH";
     });
   });
 
   // ---------------------------------------------------------------------------
-  // MODE 1: SPEAK (American TTS -> 3D Physics)
+  // MODE 1: SPEAK (American TTS -> Real 3D Glass Head)
   // ---------------------------------------------------------------------------
-  const neutralCtrl = new Float32Array(NCTRL);
-  neutralCtrl[15] = 26; neutralCtrl[17] = 90; neutralCtrl[18] = 96; neutralCtrl[20] = 0;
-  drawVocalTract(headCanvas, neutralCtrl, 0, "READY");
-
   const bindSlider = (id, lblId, fmt) => {
     const el = $(id), lbl = $(lblId);
     if (!el || !lbl) return;
@@ -565,8 +278,9 @@
     });
   });
 
-  let ttsState = { traceCtrl: null, traceFrames: 0, durationS: 0, url: null };
+  let ttsState = { traceCtrl: null, traceFrames: 0, poseBuf: null, poseScans: null, poseCount: 0, poseStride: 0, durationS: 0, url: null };
   let ttsRaf = null;
+  let lastTtsPoseIdx = -1;
 
   function syncTTSVisuals() {
     const audio = $("tts-audio");
@@ -574,17 +288,25 @@
     const dur = audio.duration || ttsState.durationS || 1;
     const cur = audio.currentTime || 0;
     const frac = Math.max(0, Math.min(1, cur / dur));
+
     const idx = Math.min(ttsState.traceFrames - 1, Math.floor(frac * ttsState.traceFrames));
     const ctrl = ttsState.traceCtrl.subarray(idx * NCTRL, (idx + 1) * NCTRL);
-    if (activeTab === "tts") {
-      drawVocalTract(headCanvas, ctrl, cur * 60, `${cur.toFixed(2)} s`);
-    }
+    updateHud(ctrl, `${cur.toFixed(2)} s`);
     drawMuscleTraces($("tts-trace-canvas"), ttsState.traceCtrl, ttsState.traceFrames, frac);
     $("tts-vis-time").textContent = `${cur.toFixed(2)} / ${dur.toFixed(2)} s`;
+
+    if (head3d && activeTab === "tts" && ttsState.poseBuf && ttsState.poseCount > 0) {
+      const pidx = Math.min(ttsState.poseCount - 1, Math.floor(frac * ttsState.poseCount));
+      if (pidx !== lastTtsPoseIdx) {
+        lastTtsPoseIdx = pidx;
+        const frame = ttsState.poseBuf.subarray(pidx * ttsState.poseStride, (pidx + 1) * ttsState.poseStride);
+        head3d.setFrame(ttsState.poseScans[pidx] || 0, frame);
+      }
+    }
     if (!audio.paused && !audio.ended) ttsRaf = requestAnimationFrame(syncTTSVisuals);
   }
-  $("tts-audio").addEventListener("play", () => { cancelAnimationFrame(ttsRaf); syncTTSVisuals(); });
-  $("tts-audio").addEventListener("seeked", syncTTSVisuals);
+  $("tts-audio").addEventListener("play", () => { lastTtsPoseIdx = -1; cancelAnimationFrame(ttsRaf); syncTTSVisuals(); });
+  $("tts-audio").addEventListener("seeked", () => { lastTtsPoseIdx = -1; syncTTSVisuals(); });
 
   async function runTTS() {
     const btn = $("tts-go");
@@ -612,7 +334,17 @@
         });
         if (ttsState.url) URL.revokeObjectURL(ttsState.url);
         const url = URL.createObjectURL(new Blob([res.wavBuf], { type: "audio/wav" }));
-        ttsState = { traceCtrl: res.traceCtrl, traceFrames: res.traceFrames, durationS: res.durationS, url };
+        ttsState = {
+          traceCtrl: res.traceCtrl,
+          traceFrames: res.traceFrames,
+          poseBuf: res.poseBuf,
+          poseScans: res.poseScans,
+          poseCount: res.poseCount,
+          poseStride: res.poseStride,
+          durationS: res.durationS,
+          url,
+        };
+        lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
         $("tts-meta-txt").textContent =
@@ -621,7 +353,10 @@
         $("tts-vis-label").textContent = res.whisperMode ? "Pure Whisper ▾" : `Fold ${res.preset[0]}mm · Tract ${res.preset[2]}% ▾`;
         $("tts-res").classList.add("show");
         drawMuscleTraces($("tts-trace-canvas"), res.traceCtrl, res.traceFrames, 0);
-        drawVocalTract(headCanvas, res.traceCtrl.subarray(0, NCTRL), 0, "PLAYING");
+        if (head3d && res.poseBuf && res.poseCount > 0) {
+          head3d.setFrame(res.poseScans[0] || 0, res.poseBuf.subarray(0, res.poseStride));
+        }
+        updateHud(res.traceCtrl.subarray(0, NCTRL), "READY");
         $("engine-status").textContent = "Models cached in browser · 100% local WASM";
         $("tts-audio").currentTime = 0;
         $("tts-audio").play().catch(() => {});
@@ -636,7 +371,7 @@
         const bin = Uint8Array.from(atob(j.wav_b64), (c) => c.charCodeAt(0));
         if (ttsState.url) URL.revokeObjectURL(ttsState.url);
         const url = URL.createObjectURL(new Blob([bin], { type: "audio/wav" }));
-        ttsState = { traceCtrl: null, traceFrames: 0, durationS: j.duration_s, url };
+        ttsState = { traceCtrl: null, traceFrames: 0, poseBuf: null, poseScans: null, poseCount: 0, poseStride: 0, durationS: j.duration_s, url };
         $("tts-audio").src = url;
         $("tts-dl").href = url;
         $("tts-meta-txt").textContent = `GPU · ${j.duration_s}s · NN ${j.nn_ms} ms + 3D ${j.render_s}s`;
@@ -656,14 +391,15 @@
   $("tts-go").addEventListener("click", runTTS);
 
   // ---------------------------------------------------------------------------
-  // MODE 2: PLAY LIVE (48 kHz Real-Time 3D Vocal Tract)
+  // MODE 2: PLAY LIVE (48 kHz Real-Time 3D Vocal Tract + Real 3D Glass Head)
   // ---------------------------------------------------------------------------
   let instCtx = null, instNode = null, instWasm = null, instSpecs = null, instIdx = null;
   let instRunning = false, instWhisper = false;
   let instPuckX = 0.5, instPuckY = 0.5, instPuckManual = false;
   let instLastWave = new Float32Array(512);
   let instCtrl = new Float32Array(NCTRL);
-  let instPhase = 0, instRaf = null;
+  let instRaf = null;
+  let instFrameCount = 0;
 
   const V12_INST_BASE = {
     Scan: 0, TongueDrive: 0, JawDrive: 0, MouthDrive: 0, PalateDrive: 0,
@@ -728,6 +464,7 @@
       instPuckY < 0.38 ? (instPuckX < 0.45 ? "/i/ ee" : "/u/ ooh") :
       instPuckY > 0.62 ? (instPuckX < 0.45 ? "/æ/ bat" : "/ɑ/ ah") : "/ə/ schwa";
     $("inst-state-lbl").textContent = `${vName} · LipRound ${Math.round(p.lipRound)} · ${hzToNote(p.f0)}`;
+    if (activeTab === "instrument") updateHud(instCtrl, instRunning ? (instWhisper ? "WHISPER" : "LIVE 48 KHZ") : "PLAY MODE");
     if (!instWasm || !instIdx) return;
     const s = (k, v) => { const i = instIdx[k]; if (i !== undefined) instWasm.set(i, v); };
     s("TongueX", instCtrl[0]); s("TongueY", instCtrl[1]);
@@ -808,13 +545,15 @@
     if (instCtx) { try { instCtx.close(); } catch (_) {} instCtx = null; }
     $("inst-toggle").textContent = "▶ Play Live";
     $("inst-cpu").textContent = "48 kHz live physics";
+    if ($("hud-state")) $("hud-state").textContent = "PLAY MODE";
   }
 
   function renderInstrumentLoop() {
     if (!instRunning) return;
-    instPhase += 1;
-    if (activeTab === "instrument") {
-      drawVocalTract(headCanvas, instCtrl, instPhase, instWhisper ? "WHISPER" : "LIVE 48 KHZ");
+    instFrameCount++;
+    // Update the real 3D Glass Head at ~20 Hz during live audio so Web Audio stays butter smooth!
+    if (head3d && instWasm && activeTab === "instrument" && (instFrameCount % 3 === 0)) {
+      head3d.setFrame(0, captureWasmFrame(instWasm));
     }
     const wcv = $("inst-wave-canvas"), ctx = wcv.getContext("2d");
     const W = wcv.width, H = wcv.height;
@@ -838,48 +577,25 @@
     $("inst-whisper").textContent = instWhisper ? "Whisper: ON" : "Whisper: OFF";
     $("inst-whisper").classList.toggle("active", instWhisper);
     applyInstrumentToWasm();
-    if (!instRunning && activeTab === "instrument") drawVocalTract(headCanvas, instCtrl, 0, instWhisper ? "WHISPER" : "PLAY MODE");
   });
 
-  // Allow dragging BOTH the 2D vowel pad AND directly on the Head canvas when in Play mode!
   const pad = $("vowel-pad"), puck = $("pad-puck");
-  function setVowelXY(nx, ny) {
-    instPuckX = Math.max(0, Math.min(1, nx));
-    instPuckY = Math.max(0, Math.min(1, ny));
-    instPuckManual = false;
-    puck.style.left = `${(instPuckX * 100).toFixed(1)}%`;
-    puck.style.top = `${(instPuckY * 100).toFixed(1)}%`;
-    $("inst-puck-lbl").textContent = "Auto";
-    applyInstrumentToWasm();
-    if (!instRunning && activeTab === "instrument") drawVocalTract(headCanvas, instCtrl, 0, "PLAY MODE");
-  }
-
   let padDown = false;
   function movePad(ev) {
     const r = pad.getBoundingClientRect();
     const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
     const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
-    setVowelXY((cx - r.left) / r.width, (cy - r.top) / r.height);
+    instPuckX = Math.max(0, Math.min(1, (cx - r.left) / r.width));
+    instPuckY = Math.max(0, Math.min(1, (cy - r.top) / r.height));
+    instPuckManual = false;
+    puck.style.left = `${(instPuckX * 100).toFixed(1)}%`;
+    puck.style.top = `${(instPuckY * 100).toFixed(1)}%`;
+    $("inst-puck-lbl").textContent = "Auto";
+    applyInstrumentToWasm();
   }
   pad.addEventListener("pointerdown", (e) => { padDown = true; pad.setPointerCapture(e.pointerId); movePad(e); });
   pad.addEventListener("pointermove", (e) => { if (padDown) movePad(e); });
   pad.addEventListener("pointerup", () => { padDown = false; });
-
-  let headDown = false;
-  function moveHead(ev) {
-    if (activeTab !== "instrument") return;
-    const r = headCanvas.getBoundingClientRect();
-    // Map mouth/tongue region inside head canvas to 0..1 vowel space
-    const rx = (ev.clientX - r.left) / r.width;
-    const ry = (ev.clientY - r.top) / r.height;
-    setVowelXY((0.56 - rx) / 0.28, (ry - 0.35) / 0.36);
-  }
-  headCanvas.addEventListener("pointerdown", (e) => {
-    if (activeTab !== "instrument") return;
-    headDown = true; headCanvas.setPointerCapture(e.pointerId); moveHead(e);
-  });
-  headCanvas.addEventListener("pointermove", (e) => { if (headDown) moveHead(e); });
-  headCanvas.addEventListener("pointerup", () => { headDown = false; });
 
   $("inst-piano").querySelectorAll("button").forEach((b) => {
     b.addEventListener("click", () => {
@@ -902,22 +618,22 @@
     const v = Number($("inst-puck").value);
     $("inst-puck-lbl").textContent = v > 35 ? `+${v} (O-Ring)` : `${v}`;
     applyInstrumentToWasm();
-    if (!instRunning && activeTab === "instrument") drawVocalTract(headCanvas, instCtrl, 0, "PUCKER");
   });
   $("inst-vel").addEventListener("input", () => { $("inst-vel-lbl").textContent = `${$("inst-vel").value}%`; applyInstrumentToWasm(); });
   $("inst-fold").addEventListener("input", () => { $("inst-fold-lbl").textContent = `${Number($("inst-fold").value).toFixed(1)} mm`; applyInstrumentToWasm(); });
   $("inst-tract").addEventListener("input", () => { $("inst-tract-lbl").textContent = `${$("inst-tract").value}%`; applyInstrumentToWasm(); });
 
   // ---------------------------------------------------------------------------
-  // MODE 3: MORPH YOUR VOICE (In-Browser FastSolver WASM)
+  // MODE 3: MORPH YOUR VOICE (In-Browser FastSolver WASM -> Real 3D Glass Head)
   // ---------------------------------------------------------------------------
   bindSlider("m-fold", "m-fold-val", (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)} mm`);
   bindSlider("m-tract", "m-tract-val", (v) => `${v >= 0 ? "+" : ""}${v}%`);
   bindSlider("m-pitch", "m-pitch-val", (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)} st`);
 
   let morphSourcePcm48k = null, morphSourceUrl = null;
-  let morphResState = { traceCtrl: null, traceFrames: 0, durationS: 0, url: null };
+  let morphResState = { traceCtrl: null, traceFrames: 0, poseBuf: null, poseScans: null, poseCount: 0, poseStride: 0, durationS: 0, url: null };
   let morphRaf = null;
+  let lastMorphPoseIdx = -1;
 
   async function decodeAudioBufferTo48kMono(arrayBuf) {
     const tmpCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1009,15 +725,25 @@
     const dur = audio.duration || morphResState.durationS || 1;
     const cur = audio.currentTime || 0;
     const frac = Math.max(0, Math.min(1, cur / dur));
+
     const idx = Math.min(morphResState.traceFrames - 1, Math.floor(frac * morphResState.traceFrames));
     const ctrl = morphResState.traceCtrl.subarray(idx * NCTRL, (idx + 1) * NCTRL);
-    if (activeTab === "morph") drawVocalTract(headCanvas, ctrl, cur * 60, `${cur.toFixed(2)} s`);
+    updateHud(ctrl, `${cur.toFixed(2)} s`);
     drawMuscleTraces($("morph-trace-canvas"), morphResState.traceCtrl, morphResState.traceFrames, frac);
     $("morph-vis-time").textContent = `${cur.toFixed(2)} / ${dur.toFixed(2)} s`;
+
+    if (head3d && activeTab === "morph" && morphResState.poseBuf && morphResState.poseCount > 0) {
+      const pidx = Math.min(morphResState.poseCount - 1, Math.floor(frac * morphResState.poseCount));
+      if (pidx !== lastMorphPoseIdx) {
+        lastMorphPoseIdx = pidx;
+        const frame = morphResState.poseBuf.subarray(pidx * morphResState.poseStride, (pidx + 1) * morphResState.poseStride);
+        head3d.setFrame(morphResState.poseScans[pidx] || 0, frame);
+      }
+    }
     if (!audio.paused && !audio.ended) morphRaf = requestAnimationFrame(syncMorphVisuals);
   }
-  $("morph-audio").addEventListener("play", () => { cancelAnimationFrame(morphRaf); syncMorphVisuals(); });
-  $("morph-audio").addEventListener("seeked", syncMorphVisuals);
+  $("morph-audio").addEventListener("play", () => { lastMorphPoseIdx = -1; cancelAnimationFrame(morphRaf); syncMorphVisuals(); });
+  $("morph-audio").addEventListener("seeked", () => { lastMorphPoseIdx = -1; syncMorphVisuals(); });
 
   async function runMorph() {
     if (!morphSourcePcm48k) return;
@@ -1046,7 +772,17 @@
       );
       if (morphResState.url) URL.revokeObjectURL(morphResState.url);
       const url = URL.createObjectURL(new Blob([res.wavBuf], { type: "audio/wav" }));
-      morphResState = { traceCtrl: res.traceCtrl, traceFrames: res.traceFrames, durationS: res.durationS, url };
+      morphResState = {
+        traceCtrl: res.traceCtrl,
+        traceFrames: res.traceFrames,
+        poseBuf: res.poseBuf,
+        poseScans: res.poseScans,
+        poseCount: res.poseCount,
+        poseStride: res.poseStride,
+        durationS: res.durationS,
+        url,
+      };
+      lastMorphPoseIdx = -1;
       $("morph-audio").src = url;
       $("morph-dl").href = url;
       $("morph-meta-txt").textContent = `${res.durationS.toFixed(2)}s · Inverse NN ${res.nnMs} ms + 3D physics ${res.renderS}s`;
@@ -1055,7 +791,10 @@
       $("morph-vis-label").textContent = res.whisperMode ? "Pure Whisper ▾" : `Fold ${res.preset[0]}mm · Tract ${res.preset[2]}% ▾`;
       $("morph-res").classList.add("show");
       drawMuscleTraces($("morph-trace-canvas"), res.traceCtrl, res.traceFrames, 0);
-      drawVocalTract(headCanvas, res.traceCtrl.subarray(0, NCTRL), 0, "MORPHED");
+      if (head3d && res.poseBuf && res.poseCount > 0) {
+        head3d.setFrame(res.poseScans[0] || 0, res.poseBuf.subarray(0, res.poseStride));
+      }
+      updateHud(res.traceCtrl.subarray(0, NCTRL), "MORPHED");
       $("engine-status").textContent = "Models cached in browser · 100% local WASM";
       fill.style.width = "100%";
       ptxt.textContent = "Morphed! Press Play to compare.";
