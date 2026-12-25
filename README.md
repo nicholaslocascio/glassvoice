@@ -2,7 +2,7 @@
 
 **A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles, driven by a 3.5M-parameter (3.5 MB) neural motor network trained on just 56 minutes of speech. Runs 100% locally in your browser via Rust + WebAssembly.**
 
-- **Live In-Browser Playground:** [glassvoice.playball.workers.dev](https://glassvoice.playball.workers.dev) (zero server, zero GPU)
+- **Live In-Browser Playground:** [glassvoice.pages.dev](https://glassvoice.pages.dev) (zero server, zero GPU)
 - **Model Weights & 3D Demos:** [huggingface.co/nicholaslocascio/glassvoice](https://huggingface.co/nicholaslocascio/glassvoice)
 
 > Zero neural vocoders. Zero recorded speech splicing. Every 48 kHz audio sample emerges from simulated lungs, 2-layer vocal folds, 83 anatomical muscles, laryngeal fascia, and a 32-station 3D MRI vocal tract with circular lip radiation.

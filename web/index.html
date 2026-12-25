@@ -3,519 +3,505 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Glassvoice · 3D Physical Vocal-Tract Playground</title>
-  <meta name="description" content="A 3D anatomically accurate simulation of the human vocal tract driven by muscles and a 3.5 MB neural motor network. Speak text, play the vocal tract live, and morph your own voice locally in WebAssembly." />
+  <title>Glassvoice · 3D Physical Vocal-Tract Synth</title>
+  <meta name="description" content="A 3D physical human vocal tract controlled by muscles and a 3.5 MB neural motor network, running locally in WebAssembly." />
   <style>
     :root {
-      --bg: #050507;
-      --surface: #0E0F13;
-      --surface-2: #15171D;
-      --surface-3: #1C1F27;
-      --border: rgba(255, 255, 255, 0.10);
-      --border-hi: rgba(255, 255, 255, 0.22);
+      --bg: #000000;
+      --surface: #090A0D;
+      --surface-2: #111318;
+      --surface-3: #191C24;
+      --line: rgba(255, 255, 255, 0.11);
+      --line-hi: rgba(255, 255, 255, 0.28);
       --text: #F5F5F7;
-      --muted: #9A9FA9;
-      --dim: #6C717C;
-      --mint: #5BE3C2;
-      --sky: #7CC8FF;
+      --muted: #8E94A0;
+      --dim: #5E636E;
+      --mint: #5BE3B6;
+      --sky: #79C7FF;
+      --amber: #FFB85C;
       --coral: #FF7B8E;
-      --amber: #FFCA7A;
-      --radius: 18px;
-      --radius-sm: 12px;
       --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
     }
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
-      background:
-        radial-gradient(920px 460px at 50% -12%, rgba(255, 255, 255, 0.055), transparent 64%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       font-family: var(--sans);
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
     }
-    a { color: var(--sky); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+    a { color: var(--muted); text-decoration: none; }
+    a:hover { color: var(--text); }
 
-    /* Top Nav */
+    /* Slim Top Bar (chimera.audio-style) */
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 40;
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      background: rgba(5, 5, 7, 0.78);
-      border-bottom: 1px solid var(--border);
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--line);
     }
     .topbar-inner {
-      max-width: 1200px;
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 13px 22px;
+      height: 50px;
+      padding: 0 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
+      gap: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       font-weight: 700;
-      letter-spacing: -0.01em;
-      font-size: 16px;
+      font-size: 13.5px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
       color: var(--text);
     }
-    .brand-mark {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--mint);
-    }
-    .brand small {
-      font-weight: 500;
-      color: var(--dim);
-      font-size: 13px;
-      margin-left: 2px;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .nav-links a, .nav-links button {
-      border: 0;
-      background: transparent;
-      padding: 7px 13px;
-      border-radius: 999px;
-      font-family: var(--sans);
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--muted);
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-    }
-    .nav-links a:hover, .nav-links button:hover {
-      color: var(--text);
-      background: rgba(255, 255, 255, 0.08);
-      text-decoration: none;
-    }
-    .nav-links a.pill-cta {
-      color: #050507;
-      background: var(--text);
-      font-weight: 600;
-    }
-    .nav-links a.pill-cta:hover {
-      background: #FFFFFF;
-    }
-
-    /* Main Container */
-    .wrap {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 36px 22px 72px;
-    }
-
-    /* Hero */
-    .hero {
-      display: grid;
-      grid-template-columns: 1.25fr 0.75fr;
-      gap: 24px;
-      align-items: end;
-      margin-bottom: 26px;
-    }
-    @media (max-width: 900px) {
-      .hero { grid-template-columns: 1fr; }
-    }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--mint);
-      background: rgba(91, 227, 194, 0.08);
-      border: 1px solid rgba(91, 227, 194, 0.22);
-      margin-bottom: 14px;
-    }
-    .hero h1 {
-      margin: 0 0 12px;
-      font-size: clamp(32px, 4.4vw, 48px);
-      line-height: 1.06;
-      letter-spacing: -0.03em;
-      font-weight: 700;
-    }
-    .hero p {
-      margin: 0;
-      max-width: 660px;
-      color: var(--muted);
-      font-size: 16px;
-      line-height: 1.55;
-    }
-    .hero-actions {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 10px;
-    }
-    @media (max-width: 900px) {
-      .hero-actions { align-items: flex-start; }
-    }
-    .hero-btns {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .engine-toggle {
-      display: none; /* Auto-shown only if a local GPU dev server is detected */
-      padding: 3px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      gap: 4px;
-    }
-    .engine-toggle button {
-      border: 0;
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      background: transparent;
-      color: var(--muted);
-    }
-    .engine-toggle button.active {
-      background: var(--surface-3);
-      color: var(--text);
-    }
-    .engine-note {
-      font-size: 12.5px;
-      color: var(--dim);
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .status-dot {
+    .brand-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
       background: var(--mint);
-      display: inline-block;
     }
-
-    /* Key Numbers Strip */
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-      margin-bottom: 24px;
-    }
-    @media (max-width: 760px) {
-      .stats { grid-template-columns: repeat(2, 1fr); }
-    }
-    .stat {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
-    }
-    .stat .k {
-      font-size: 11.5px;
-      color: var(--dim);
-      font-weight: 600;
-      letter-spacing: 0.02em;
-    }
-    .stat .v {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--text);
-      margin-top: 4px;
-      letter-spacing: -0.02em;
-    }
-    .stat .v.mint { color: var(--mint); }
-    .stat .s {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 3px;
-    }
-
-    /* Segmented Tabs */
-    .tabs {
-      display: inline-flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      padding: 5px;
-      border-radius: 15px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      margin-bottom: 22px;
+    .mode-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
     }
     .tab-btn {
-      border: 0;
+      border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
-      border-radius: 11px;
-      padding: 10px 18px;
-      font-family: var(--sans);
-      font-size: 14px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
       font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
       cursor: pointer;
-      transition: background 0.15s, color 0.15s;
+      transition: all 0.14s;
     }
     .tab-btn:hover { color: var(--text); }
     .tab-btn.active {
-      background: var(--text);
-      color: #050507;
-    }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
-
-    /* Cards & Layout */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1.04fr 0.96fr;
-      gap: 18px;
-      align-items: start;
-    }
-    @media (max-width: 960px) {
-      .grid-2 { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px;
-    }
-    .card h2 {
-      margin: 0 0 6px;
-      font-size: 19px;
-      font-weight: 650;
-      letter-spacing: -0.015em;
-    }
-    .card .sub {
-      margin: 0 0 16px;
-      color: var(--muted);
-      font-size: 14px;
-      line-height: 1.5;
-    }
-
-    /* Inputs */
-    textarea, select, input[type="text"] {
-      width: 100%;
-      background: #08090C;
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 12px 14px;
-      font-family: var(--sans);
-      font-size: 14.5px;
-      outline: none;
-      transition: border-color 0.15s;
+      border-color: var(--line-hi);
+      background: rgba(255, 255, 255, 0.06);
     }
-    textarea:focus, select:focus { border-color: var(--border-hi); }
-    textarea { resize: vertical; min-height: 82px; line-height: 1.5; }
-    label.field-label {
+    .ext-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    @media (max-width: 700px) {
+      .topbar-inner { height: auto; padding: 10px 14px; flex-wrap: wrap; }
+      .ext-links { display: none; }
+    }
+
+    /* Main Console Container */
+    .console {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 18px 48px;
+    }
+
+    /* Primary Head Stage (Always Above the Fold!) */
+    .stage-frame {
+      position: relative;
+      background: #020305;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .stage-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--muted);
-      margin: 12px 0 6px;
-    }
-    label.field-label span.val {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text);
-      font-weight: 600;
-    }
-    .row-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
       gap: 12px;
-    }
-    @media (max-width: 560px) {
-      .row-2 { grid-template-columns: 1fr; }
-    }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--mint);
-      cursor: pointer;
-    }
-
-    /* Chips & Buttons */
-    .chips {
-      display: flex;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       flex-wrap: wrap;
-      gap: 7px;
-      margin: 10px 0 14px;
     }
-    .chip {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-family: var(--sans);
-      font-size: 12.5px;
-      font-weight: 500;
+    .body-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .body-pill {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
       cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
+      transition: all 0.14s;
     }
-    .chip:hover {
-      background: var(--surface-3);
-      border-color: var(--border-hi);
+    .body-pill:hover { color: var(--text); border-color: var(--line-hi); }
+    .body-pill.active {
+      color: var(--mint);
+      border-color: rgba(91, 227, 182, 0.55);
+      background: rgba(91, 227, 182, 0.09);
+    }
+    .stage-status {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--mint);
     }
 
-    .btn-primary {
+    .head-canvas-wrap {
+      position: relative;
       width: 100%;
-      border: 0;
-      border-radius: var(--radius-sm);
-      padding: 13px 18px;
-      font-family: var(--sans);
-      font-size: 15px;
-      font-weight: 650;
-      cursor: pointer;
-      color: #050507;
-      background: var(--text);
-      transition: opacity 0.15s, transform 0.1s;
+      background: #000;
     }
-    .btn-primary:hover { opacity: 0.92; }
-    .btn-primary:active { transform: scale(0.995); }
-    .btn-primary:disabled { opacity: 0.45; cursor: wait; transform: none; }
-    .btn-secondary {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      border-radius: 11px;
-      padding: 10px 15px;
-      font-family: var(--sans);
-      font-size: 13.5px;
-      font-weight: 500;
+    .head-canvas {
+      width: 100%;
+      height: auto;
+      max-height: 460px;
+      display: block;
+    }
+    .head-canvas.interactive {
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .stage-hint {
+      position: absolute;
+      left: 16px;
+      bottom: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+      pointer-events: none;
+    }
+
+    /* Engine switcher (hidden on public static hosts) */
+    .engine-toggle {
+      display: none;
+      gap: 4px;
+    }
+    .engine-toggle button {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      padding: 3px 9px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 10.5px;
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
+    }
+    .engine-toggle button.active {
+      color: var(--mint);
+      border-color: rgba(91, 227, 182, 0.45);
+    }
+
+    /* Mode Panels */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Primary Action Strip (Directly Under the Head) */
+    .strip {
+      margin-top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .speak-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+    }
+    @media (max-width: 820px) {
+      .speak-row { grid-template-columns: 1fr; }
+    }
+
+    .btn-action {
+      border: 1px solid rgba(255, 184, 92, 0.72);
+      background: rgba(255, 184, 92, 0.12);
+      color: var(--amber);
+      border-radius: 7px;
+      padding: 11px 22px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, transform 0.08s;
+    }
+    .btn-action:hover { background: rgba(255, 184, 92, 0.22); }
+    .btn-action:active { transform: scale(0.99); }
+    .btn-action:disabled { opacity: 0.45; cursor: wait; }
+
+    .btn-ghost {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--text);
+      border-radius: 7px;
+      padding: 9px 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
       display: inline-flex;
       align-items: center;
       gap: 6px;
     }
-    .btn-secondary:hover {
-      background: var(--surface-3);
-      border-color: var(--border-hi);
-      text-decoration: none;
+    .btn-ghost:hover {
+      border-color: var(--line-hi);
+      background: rgba(255, 255, 255, 0.05);
     }
-    .btn-danger {
-      border: 1px solid rgba(255, 123, 142, 0.35);
+    .btn-ghost.active {
+      border-color: var(--mint);
+      color: var(--mint);
+      background: rgba(91, 227, 182, 0.09);
+    }
+    .btn-rec {
+      border: 1px solid rgba(255, 123, 142, 0.45);
       background: rgba(255, 123, 142, 0.10);
       color: var(--coral);
-      border-radius: 11px;
-      padding: 10px 15px;
-      font-family: var(--sans);
-      font-size: 13.5px;
+      border-radius: 7px;
+      padding: 9px 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
     }
-    .btn-danger:hover { background: rgba(255, 123, 142, 0.16); }
+    .btn-rec:hover { background: rgba(255, 123, 142, 0.18); }
 
-    /* Progress & Results */
-    .progress-wrap { margin-top: 14px; display: none; }
+    input[type="text"], textarea, select {
+      background: #040507;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 11px 13px;
+      font-family: var(--sans);
+      font-size: 14.5px;
+      outline: none;
+      transition: border-color 0.14s;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus {
+      border-color: var(--line-hi);
+    }
+    .text-input {
+      width: 100%;
+      min-height: 44px;
+      height: 44px;
+      resize: none;
+      line-height: 1.35;
+    }
+    select {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 11px 12px;
+    }
+
+    /* Quick Example Chips */
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .chips-lbl {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-right: 4px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .chip:hover {
+      color: var(--text);
+      border-color: var(--line-hi);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    /* Progress & Audio Result */
+    .progress-wrap { margin-top: 12px; display: none; }
     .progress-wrap.show { display: block; }
     .progress-bar {
-      height: 5px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.10);
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 99px;
       overflow: hidden;
     }
     .progress-fill {
       height: 100%;
       width: 0%;
-      background: var(--mint);
+      background: var(--amber);
       transition: width 0.12s linear;
     }
     .progress-text {
-      margin-top: 7px;
+      margin-top: 6px;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
     }
     .result-box {
-      margin-top: 14px;
-      padding: 14px;
-      border-radius: var(--radius-sm);
-      background: #08090C;
-      border: 1px solid var(--border);
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #040507;
+      border: 1px solid var(--line);
       display: none;
     }
     .result-box.show { display: block; }
     .result-meta {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--mint);
-      margin-bottom: 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-    }
-    audio { width: 100%; height: 38px; border-radius: 8px; }
-    .phones-line {
-      margin-top: 9px;
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 11px;
+      color: var(--mint);
+      margin-bottom: 8px;
+    }
+    audio { width: 100%; height: 34px; }
+    .phones-line {
+      margin-top: 7px;
+      font-family: var(--mono);
+      font-size: 11px;
       color: var(--dim);
       word-break: break-word;
-      line-height: 1.45;
     }
 
-    /* Visualizers */
-    .vis-canvas {
-      width: 100%;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: #07080B;
-      display: block;
+    /* Collapsible "Tune Anatomy" Drawer (Keeps Sliders Out of the Way!) */
+    details.drawer {
+      margin-top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0 16px;
     }
-    .vis-caption {
+    details.drawer summary {
+      list-style: none;
+      padding: 12px 0;
+      cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-family: var(--mono);
       font-size: 11.5px;
-      color: var(--dim);
-      margin-top: 8px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    details.drawer summary::-webkit-details-marker { display: none; }
+    details.drawer summary:hover { color: var(--text); }
+    .drawer-body {
+      padding: 4px 0 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .sliders-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 12px;
+    }
+    @media (max-width: 780px) {
+      .sliders-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    label.field-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    label.field-label span.val { color: var(--text); font-weight: 600; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--mint);
+      cursor: pointer;
+    }
+    .trace-canvas {
+      width: 100%;
+      height: 88px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: #030406;
+      display: block;
+      margin-top: 12px;
     }
     .legend {
       display: flex;
       gap: 14px;
       flex-wrap: wrap;
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 10px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--dim);
+      margin-top: 7px;
     }
-    .legend span { display: inline-flex; align-items: center; gap: 6px; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 
-    /* Tab 2: Vowel Pad & Piano */
+    /* Tab 2: Live Play Piano & Pad */
+    .play-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 14px;
+      align-items: stretch;
+      margin-top: 12px;
+    }
+    @media (max-width: 780px) {
+      .play-grid { grid-template-columns: 1fr; }
+    }
     .pad-wrap {
       position: relative;
       width: 100%;
-      aspect-ratio: 1.38 / 1;
-      border-radius: 14px;
+      min-height: 165px;
+      border-radius: 8px;
       overflow: hidden;
-      border: 1px solid var(--border-hi);
-      background:
-        radial-gradient(circle at 18% 20%, rgba(124, 200, 255, 0.11), transparent 45%),
-        radial-gradient(circle at 84% 20%, rgba(91, 227, 194, 0.14), transparent 45%),
-        radial-gradient(circle at 82% 84%, rgba(255, 123, 142, 0.10), transparent 45%),
-        radial-gradient(circle at 18% 84%, rgba(255, 202, 122, 0.10), transparent 45%),
-        #08090C;
+      border: 1px solid var(--line);
+      background: #040507;
       cursor: crosshair;
       touch-action: none;
       user-select: none;
@@ -523,198 +509,125 @@
     .pad-corner {
       position: absolute;
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 5px 9px;
-      border-radius: 8px;
-      pointer-events: none;
-      background: rgba(5, 5, 7, 0.78);
-      border: 1px solid var(--border);
-    }
-    .pad-tl { top: 10px; left: 10px; color: var(--sky); }
-    .pad-tr { top: 10px; right: 10px; color: var(--mint); }
-    .pad-bl { bottom: 10px; left: 10px; color: var(--amber); }
-    .pad-br { bottom: 10px; right: 10px; color: var(--coral); }
-    .pad-center {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      font-family: var(--mono);
-      font-size: 11px;
-      color: rgba(255, 255, 255, 0.25);
+      padding: 4px 7px;
       pointer-events: none;
     }
+    .pad-tl { top: 6px; left: 6px; color: var(--sky); }
+    .pad-tr { top: 6px; right: 6px; color: var(--mint); }
+    .pad-bl { bottom: 6px; left: 6px; color: var(--amber); }
+    .pad-br { bottom: 6px; right: 6px; color: var(--coral); }
     .pad-puck {
       position: absolute;
-      width: 24px;
-      height: 24px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
       transform: translate(-50%, -50%);
       pointer-events: none;
-      background: #FFFFFF;
-      box-shadow: 0 0 0 5px rgba(91, 227, 194, 0.25);
+      border: 2px solid var(--mint);
+      background: rgba(91, 227, 182, 0.25);
     }
     .piano {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
-      gap: 6px;
-      margin-top: 8px;
+      gap: 5px;
     }
     .piano button {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      border-radius: 9px;
-      padding: 10px 4px;
+      border: 1px solid var(--line);
+      background: #040507;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 16px 4px;
       font-family: var(--mono);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .piano button:hover, .piano button.active {
-      background: var(--text);
-      border-color: var(--text);
-      color: #050507;
+      border-color: var(--amber);
+      color: var(--amber);
+      background: rgba(255, 184, 92, 0.12);
+    }
+    .wave-canvas {
+      width: 100%;
+      height: 76px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: #030406;
+      display: block;
+      margin-top: 10px;
     }
 
     /* Tab 4: Demos & Benchmarks */
-    .section-head {
+    .demo-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 12px;
-      margin: 26px 0 14px;
+      gap: 10px;
+      margin: 22px 0 12px;
       flex-wrap: wrap;
     }
-    .section-head:first-child { margin-top: 0; }
-    .section-head h2 {
+    .demo-head:first-child { margin-top: 4px; }
+    .demo-head h2 {
       margin: 0;
-      font-size: 20px;
+      font-size: 16px;
       font-weight: 650;
-      letter-spacing: -0.02em;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      font-family: var(--mono);
     }
-    .section-head span {
-      font-size: 13.5px;
-      color: var(--muted);
-    }
+    .demo-head span { font-size: 13px; color: var(--dim); }
     .featured-video {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      border-radius: 10px;
       overflow: hidden;
-      margin-bottom: 18px;
     }
     .featured-video video {
       width: 100%;
+      max-height: 460px;
       display: block;
       background: #000;
-      max-height: 480px;
       object-fit: contain;
     }
     .video-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 16px;
+      gap: 14px;
     }
-    @media (max-width: 860px) {
+    @media (max-width: 820px) {
       .video-grid { grid-template-columns: 1fr; }
     }
     .vid-card {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      border-radius: 10px;
       overflow: hidden;
     }
     .vid-card video, .vid-card img {
       width: 100%;
+      max-height: 320px;
       display: block;
       background: #000;
-      max-height: 340px;
       object-fit: contain;
     }
-    .vid-body { padding: 16px 18px; }
-    .vid-body h3 {
-      margin: 0 0 6px;
-      font-size: 16px;
-      font-weight: 650;
-      letter-spacing: -0.01em;
-    }
-    .vid-body p {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-    .badge {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 999px;
-      margin-bottom: 8px;
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--muted);
-      border: 1px solid var(--border);
-    }
-    .badge.mint {
-      background: rgba(91, 227, 194, 0.10);
-      color: var(--mint);
-      border-color: rgba(91, 227, 194, 0.25);
-    }
-    .badge.human {
-      background: rgba(255, 202, 122, 0.10);
-      color: var(--amber);
-      border-color: rgba(255, 202, 122, 0.28);
-    }
+    .vid-body { padding: 13px 15px; }
+    .vid-body h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
+    .vid-body p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 
-    /* How It Works strip */
-    .how-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 14px;
-      margin-top: 32px;
-    }
-    @media (max-width: 820px) {
-      .how-grid { grid-template-columns: 1fr; }
-    }
-    .how-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
-    }
-    .how-step {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--mint);
-      font-weight: 600;
-      margin-bottom: 6px;
-    }
-    .how-card h3 {
-      margin: 0 0 6px;
-      font-size: 15.5px;
-      font-weight: 650;
-    }
-    .how-card p {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-
-    /* Footer */
+    /* Minimal Footer */
     .foot {
-      margin-top: 36px;
-      padding-top: 20px;
-      border-top: 1px solid var(--border);
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
-      font-size: 13px;
+      font-family: var(--mono);
+      font-size: 11px;
       color: var(--dim);
     }
   </style>
@@ -723,393 +636,326 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-mark"></span>
-        <span>Glassvoice</span>
-        <small>3D Physical Vocal-Tract Synth</small>
+        <span class="brand-dot"></span>
+        <span>GLASSVOICE</span>
       </div>
-      <nav class="nav-links">
-        <button type="button" data-open-tab="tts">Speak</button>
-        <button type="button" data-open-tab="instrument">Play Live</button>
-        <button type="button" data-open-tab="morph">Morph Voice</button>
-        <button type="button" data-open-tab="gallery">3D Demos</button>
-        <a href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">GitHub</a>
-        <a class="pill-cta" href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Weights on HF</a>
+      <nav class="mode-nav" role="tablist">
+        <button class="tab-btn active" data-tab="tts" role="tab">Speak</button>
+        <button class="tab-btn" data-tab="instrument" role="tab">Play</button>
+        <button class="tab-btn" data-tab="morph" role="tab">Morph</button>
+        <button class="tab-btn" data-tab="gallery" role="tab">3D Demos</button>
       </nav>
+      <div class="ext-links">
+        <a href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Weights</a>
+      </div>
     </div>
   </header>
 
-  <main class="wrap">
-    <section class="hero">
-      <div>
-        <div class="eyebrow">Open Source · Runs 100% Locally in WebAssembly</div>
-        <h1>A 3D physical human vocal tract, driven by muscles.</h1>
-        <p>
-          Glassvoice simulates lungs, vibrating vocal folds, tongue, jaw, soft palate, and circular lips at 48 kHz, controlled by a tiny 3.5 MB neural motor network. Zero neural vocoders, zero recorded audio splicing, and zero cloud GPU required.
-        </p>
-      </div>
-      <div class="hero-actions">
-        <div class="hero-btns">
-          <button type="button" class="btn-secondary" data-open-tab="gallery">Watch 3D Demos &amp; Singing</button>
-          <a class="btn-secondary" href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">View Source</a>
+  <main class="console">
+    <!-- ===================== SHARED ABOVE-THE-FOLD HEAD STAGE ===================== -->
+    <section class="stage-frame" id="hero-stage">
+      <div class="stage-top">
+        <div class="body-pills" id="quick-body-pills">
+          <button type="button" class="body-pill active" data-quick-spk="jerry" data-quick-style="default" data-quick-fold="14.5" data-quick-tract="88">Male</button>
+          <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="default" data-quick-fold="11.1" data-quick-tract="81">Female</button>
+          <button type="button" class="body-pill" data-quick-spk="thomas_bass" data-quick-style="default" data-quick-fold="19.5" data-quick-tract="96">Bass</button>
+          <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="whisper" data-quick-fold="11.1" data-quick-tract="81">Whisper</button>
         </div>
-        <div class="engine-toggle" id="engine-toggle" role="group" aria-label="Inference engine">
-          <button id="eng-wasm" class="active" type="button">Browser WASM</button>
-          <button id="eng-server" type="button" disabled>Local GPU</button>
-        </div>
-        <div class="engine-note">
+        <div class="stage-status">
+          <div class="engine-toggle" id="engine-toggle" role="group" aria-label="Inference engine">
+            <button id="eng-wasm" class="active" type="button">WASM</button>
+            <button id="eng-server" type="button" disabled>GPU</button>
+          </div>
           <span class="status-dot"></span>
-          <span id="engine-status">Runs locally in your browser · WebAssembly</span>
+          <span id="engine-status">3D vocal tract · 3.5 MB motor net · local WASM</span>
         </div>
       </div>
-    </section>
 
-    <section class="stats">
-      <div class="stat">
-        <div class="k">Neural Motor Network</div>
-        <div class="v mint">3.5 MB</div>
-        <div class="s">3.5M params quantized to int8</div>
-      </div>
-      <div class="stat">
-        <div class="k">3D Physics Engine</div>
-        <div class="v">48 kHz</div>
-        <div class="s">Rust + WebAssembly spatial airway</div>
-      </div>
-      <div class="stat">
-        <div class="k">Simulated Anatomy</div>
-        <div class="v">83 Muscles</div>
-        <div class="s">Lungs, 2-layer folds, tongue &amp; lips</div>
-      </div>
-      <div class="stat">
-        <div class="k">Neural Vocoders</div>
-        <div class="v mint">Zero</div>
-        <div class="s">100% simulated air pressure &amp; resonance</div>
+      <div class="head-canvas-wrap">
+        <canvas id="main-head-canvas" class="head-canvas" width="1120" height="470"></canvas>
+        <div class="stage-hint" id="stage-hint">Press Speak below · 100% 3D physical airflow, zero neural vocoder</div>
       </div>
     </section>
 
-    <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="tts" role="tab">Speak Any Text</button>
-      <button class="tab-btn" data-tab="instrument" role="tab">Play Live Tract</button>
-      <button class="tab-btn" data-tab="morph" role="tab">Morph Your Voice</button>
-      <button class="tab-btn" data-tab="gallery" role="tab">3D Demos &amp; Benchmarks</button>
-    </nav>
-
-    <!-- ===================== TAB 1: SPEAK ANY TEXT ===================== -->
+    <!-- ===================== MODE 1: SPEAK ===================== -->
     <section class="tab-panel active" id="tab-tts">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Speak Any Text</h2>
-          <p class="sub">Type a sentence or click an example below. The 3.5 MB motor network predicts 100 Hz muscle commands and synthesizes 48 kHz 3D physics right inside your browser.</p>
+      <div class="strip">
+        <div class="speak-row">
+          <button id="tts-go" class="btn-action" type="button">▶ Speak</button>
+          <input id="tts-text" class="text-input" type="text" maxlength="260" value="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." aria-label="Text to speak" />
+          <select id="tts-speaker" aria-label="Voice">
+            <option value="jerry" selected>Jerry (Male)</option>
+            <option value="talia">Talia (Female)</option>
+            <option value="thomas">Thomas (Baritone)</option>
+            <option value="elisabeth">Elisabeth (Bright)</option>
+            <option value="thomas_bass">Deep Bass</option>
+            <option value="talia_warm">Warm Alto</option>
+          </select>
+          <select id="tts-style" aria-label="Style">
+            <option value="default" selected>Natural</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Soft</option>
+            <option value="confused">Curious</option>
+            <option value="whisper">Whisper</option>
+          </select>
+        </div>
 
-          <textarea id="tts-text" maxlength="260">Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder.</textarea>
+        <div class="chips" id="tts-chips">
+          <span class="chips-lbl">Try:</span>
+          <button class="chip" data-text="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." data-spk="jerry" data-style="default">Browser Intro</button>
+          <button class="chip" data-text="Shh, listen closely. Every whisper here is pure turbulent air rushing past open vocal folds." data-spk="talia" data-style="whisper">Pure Whisper</button>
+          <button class="chip" data-text="Who knew two cool blue moons moved so smoothly through the room?" data-spk="talia" data-style="default">"Ooh" Lip Pucker</button>
+          <button class="chip" data-text="Welcome to Glassvoice. Let's make the vocal folds twenty millimeters long." data-spk="thomas_bass" data-style="default" data-fold="2.2" data-tract="6">Giant Bass</button>
+          <button class="chip" data-text="She sells shiny seashells smoothly by the sunny seashore." data-spk="elisabeth" data-style="happy">Sibilants</button>
+        </div>
 
-          <div class="chips" id="tts-chips">
-            <button class="chip" data-text="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." data-spk="jerry" data-style="default">Browser Intro</button>
-            <button class="chip" data-text="Shh, listen closely. Every whisper here is pure turbulent air rushing past open vocal folds." data-spk="talia" data-style="whisper">Pure Physical Whisper</button>
-            <button class="chip" data-text="Who knew two cool blue moons moved so smoothly through the room?" data-spk="talia" data-style="default">Circular "Ooh" Lip Pucker</button>
-            <button class="chip" data-text="Wait, are you seriously telling me we don't even need a GPU server for this?" data-spk="elisabeth" data-style="happy">Casual Conversation</button>
-            <button class="chip" data-text="She sells shiny seashells smoothly by the sunny seashore." data-spk="jerry" data-style="default">Sibilant Test</button>
-            <button class="chip" data-text="Welcome to Glassvoice. Let's make the vocal folds twenty millimeters long." data-spk="thomas_bass" data-style="default" data-fold="2.2" data-tract="6">Giant Bass (+20 mm)</button>
-          </div>
+        <div class="progress-wrap" id="tts-prog">
+          <div class="progress-bar"><div class="progress-fill" id="tts-prog-fill"></div></div>
+          <div class="progress-text" id="tts-prog-text">Loading WebAssembly…</div>
+        </div>
 
-          <div class="row-2">
-            <div>
-              <label class="field-label" for="tts-speaker">Voice</label>
-              <select id="tts-speaker">
-                <option value="jerry" selected>Jerry · Casual American Male</option>
-                <option value="talia">Talia · Natural American Female</option>
-                <option value="thomas">Thomas · Deep American Baritone</option>
-                <option value="elisabeth">Elisabeth · Bright American Female</option>
-                <option value="thomas_bass">Thomas Deep · Low Bass</option>
-                <option value="talia_warm">Talia Warm · Warm Alto</option>
-              </select>
+        <div class="result-box" id="tts-res">
+          <div class="result-meta">
+            <span id="tts-meta-txt">Ready</span>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <span id="tts-vis-time" style="color:var(--muted);">0.00 / 0.00 s</span>
+              <a id="tts-dl" class="btn-ghost" style="padding:4px 10px; font-size:11px;" download="glassvoice-tts.wav">↓ WAV</a>
             </div>
-            <div>
-              <label class="field-label" for="tts-style">Delivery Style</label>
-              <select id="tts-style">
-                <option value="default" selected>Casual Natural</option>
-                <option value="happy">Expressive Happy</option>
-                <option value="sad">Soft &amp; Warm</option>
-                <option value="confused">Curious / Question</option>
-                <option value="whisper">Pure Physical Whisper</option>
-              </select>
-            </div>
           </div>
+          <audio id="tts-audio" controls playsinline></audio>
+          <div class="phones-line" id="tts-phones"></div>
+        </div>
+      </div>
 
-          <div class="row-2" style="margin-top:4px;">
+      <details class="drawer">
+        <summary>
+          <span>Tune Anatomy &amp; Muscle Traces</span>
+          <span id="tts-vis-label" style="color:var(--dim); font-weight:500;">Fold · Tract · Pitch · Speed ▾</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="sliders-grid">
             <div>
-              <label class="field-label">Vocal Fold Length <span class="val" id="tts-fold-val">0.0 mm</span></label>
+              <label class="field-label">Fold Length <span class="val" id="tts-fold-val">0.0 mm</span></label>
               <input id="tts-fold" type="range" min="-4.0" max="5.0" step="0.2" value="0" />
             </div>
             <div>
-              <label class="field-label">Vocal Tract Size <span class="val" id="tts-tract-val">0%</span></label>
+              <label class="field-label">Tract Size <span class="val" id="tts-tract-val">0%</span></label>
               <input id="tts-tract" type="range" min="-12" max="14" step="1" value="0" />
             </div>
-          </div>
-
-          <div class="row-2">
             <div>
-              <label class="field-label">Pitch Shift <span class="val" id="tts-pitch-val">0.0 st</span></label>
+              <label class="field-label">Pitch <span class="val" id="tts-pitch-val">0.0 st</span></label>
               <input id="tts-pitch" type="range" min="-8" max="8" step="0.5" value="0" />
             </div>
             <div>
-              <label class="field-label">Speaking Speed <span class="val" id="tts-rate-val">1.00×</span></label>
+              <label class="field-label">Speed <span class="val" id="tts-rate-val">1.00×</span></label>
               <input id="tts-rate" type="range" min="0.78" max="1.30" step="0.02" value="1.00" />
             </div>
           </div>
-
-          <div style="display:flex; gap:8px; margin-top:16px;">
-            <button id="tts-go" class="btn-primary" type="button">Speak in 3D Physics</button>
-            <button id="tts-reset" class="btn-secondary" type="button" title="Reset sliders to default">Reset</button>
+          <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+            <button id="tts-reset" class="btn-ghost" style="padding:4px 10px; font-size:11px;" type="button">Reset Sliders</button>
           </div>
-
-          <div class="progress-wrap" id="tts-prog">
-            <div class="progress-bar"><div class="progress-fill" id="tts-prog-fill"></div></div>
-            <div class="progress-text" id="tts-prog-text">Initializing WebAssembly…</div>
-          </div>
-
-          <div class="result-box" id="tts-res">
-            <div class="result-meta">
-              <span id="tts-meta-txt">Ready</span>
-              <a id="tts-dl" class="btn-secondary" style="padding:5px 11px; font-size:12px;" download="glassvoice-tts.wav">Download WAV</a>
-            </div>
-            <audio id="tts-audio" controls playsinline></audio>
-            <div class="phones-line" id="tts-phones"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Live Vocal-Tract Anatomy</h2>
-          <p class="sub">Follow the simulated tongue, jaw, soft palate (lights amber on nasal sounds), vibrating vocal folds, and frontal lip aperture in sync with the audio.</p>
-          <canvas id="tts-tract-canvas" class="vis-canvas" width="520" height="330"></canvas>
-          <div class="vis-caption">
-            <span id="tts-vis-label">Click Speak to animate the vocal tract</span>
-            <span id="tts-vis-time">0.00 / 0.00 s</span>
-          </div>
-          <canvas id="tts-trace-canvas" class="vis-canvas" width="520" height="125" style="margin-top:10px;"></canvas>
+          <canvas id="tts-trace-canvas" class="trace-canvas" width="960" height="90"></canvas>
           <div class="legend">
-            <span><i class="dot" style="background:#65e6c6"></i>Breath Support</span>
-            <span><i class="dot" style="background:#87cfff"></i>Pitch Tension (CT)</span>
-            <span><i class="dot" style="background:#ffcb82"></i>Velum (Nasality)</span>
-            <span><i class="dot" style="background:#ff8fa0"></i>Lip Rounding</span>
+            <span><i class="dot" style="background:#5BE3B6"></i>Breath Support</span>
+            <span><i class="dot" style="background:#79C7FF"></i>Pitch Tension</span>
+            <span><i class="dot" style="background:#FFB85C"></i>Velum</span>
+            <span><i class="dot" style="background:#FF7B8E"></i>Lip Pucker</span>
           </div>
         </div>
-      </div>
+      </details>
     </section>
 
-    <!-- ===================== TAB 2: LIVE INSTRUMENT ===================== -->
+    <!-- ===================== MODE 2: PLAY LIVE ===================== -->
     <section class="tab-panel" id="tab-instrument">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Play the 3D Vocal Tract Live</h2>
-          <p class="sub">Start live audio and drag across the vowel pad to shape the tongue, jaw, and circular lips in real time. Every sample is simulated live at 48 kHz in WebAssembly.</p>
-
-          <div style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; align-items:center;">
-            <button id="inst-toggle" class="btn-primary" style="width:auto; padding:11px 22px;" type="button">Start Live Audio</button>
-            <button id="inst-whisper" class="btn-secondary" type="button">Whisper Mode: OFF</button>
-            <span class="engine-note" id="inst-cpu">Click Start and drag the vowel pad</span>
+      <div class="strip">
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button id="inst-toggle" class="btn-action" type="button">▶ Play Live</button>
+            <button id="inst-whisper" class="btn-ghost" type="button">Whisper: OFF</button>
+            <span id="inst-state-lbl" style="font-family:var(--mono); font-size:11.5px; color:var(--muted);">Drag head or pad below</span>
           </div>
+          <span id="inst-cpu" style="font-family:var(--mono); font-size:11px; color:var(--dim);">48 kHz live physics</span>
+        </div>
 
+        <div class="play-grid">
           <div class="pad-wrap" id="vowel-pad">
-            <div class="pad-corner pad-tl">/i/ "ee" · Front High</div>
-            <div class="pad-corner pad-tr">/u/ "ooh" · Lip Pucker</div>
-            <div class="pad-corner pad-bl">/æ/ "bat" · Open Front</div>
-            <div class="pad-corner pad-br">/ɑ/ "ah" · Open Back</div>
-            <div class="pad-center">/ə/ Neutral</div>
+            <div class="pad-corner pad-tl">/i/ ee</div>
+            <div class="pad-corner pad-tr">/u/ ooh</div>
+            <div class="pad-corner pad-bl">/æ/ bat</div>
+            <div class="pad-corner pad-br">/ɑ/ ah</div>
             <div class="pad-puck" id="pad-puck" style="left:50%; top:50%;"></div>
           </div>
 
-          <label class="field-label" style="margin-top:14px;">Pitch Notes <span class="val" id="inst-pitch-val">130 Hz (C3)</span></label>
-          <div class="piano" id="inst-piano">
-            <button type="button" data-hz="110.0">A2</button>
-            <button type="button" data-hz="130.8" class="active">C3</button>
-            <button type="button" data-hz="146.8">D3</button>
-            <button type="button" data-hz="164.8">E3</button>
-            <button type="button" data-hz="196.0">G3</button>
-            <button type="button" data-hz="220.0">A3</button>
-            <button type="button" data-hz="261.6">C4</button>
-            <button type="button" data-hz="329.6">E4</button>
-          </div>
-
-          <div class="row-2" style="margin-top:8px;">
+          <div style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <label class="field-label">Continuous Pitch <span class="val" id="inst-f0-lbl">131 Hz</span></label>
+              <label class="field-label">Keys <span class="val" id="inst-pitch-val">130 Hz (C3)</span></label>
+              <div class="piano" id="inst-piano">
+                <button type="button" data-hz="110.0">A2</button>
+                <button type="button" data-hz="130.8" class="active">C3</button>
+                <button type="button" data-hz="146.8">D3</button>
+                <button type="button" data-hz="164.8">E3</button>
+                <button type="button" data-hz="196.0">G3</button>
+                <button type="button" data-hz="220.0">A3</button>
+                <button type="button" data-hz="261.6">C4</button>
+                <button type="button" data-hz="329.6">E4</button>
+              </div>
+            </div>
+            <canvas id="inst-wave-canvas" class="wave-canvas" width="560" height="76"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <details class="drawer">
+        <summary>
+          <span>Tune Live Controls</span>
+          <span style="color:var(--dim); font-weight:500;">Pitch · Breath · Lip Pucker · Velum · Fold · Tract ▾</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="sliders-grid">
+            <div>
+              <label class="field-label">Pitch <span class="val" id="inst-f0-lbl">131 Hz</span></label>
               <input id="inst-f0" type="range" min="80" max="440" step="1" value="131" />
             </div>
             <div>
-              <label class="field-label">Breath Support <span class="val" id="inst-sup-lbl">7.8</span></label>
+              <label class="field-label">Breath <span class="val" id="inst-sup-lbl">7.8</span></label>
               <input id="inst-sup" type="range" min="0" max="13" step="0.2" value="7.8" />
             </div>
-          </div>
-          <div class="row-2">
             <div>
               <label class="field-label">Lip Pucker <span class="val" id="inst-puck-lbl">Auto</span></label>
               <input id="inst-puck" type="range" min="-55" max="80" step="1" value="0" />
             </div>
             <div>
-              <label class="field-label">Nasality (Velum) <span class="val" id="inst-vel-lbl">0%</span></label>
+              <label class="field-label">Nasality <span class="val" id="inst-vel-lbl">0%</span></label>
               <input id="inst-vel" type="range" min="0" max="90" step="1" value="0" />
             </div>
-          </div>
-          <div class="row-2">
             <div>
-              <label class="field-label">Vocal Fold Length <span class="val" id="inst-fold-lbl">15.2 mm</span></label>
+              <label class="field-label">Fold Size <span class="val" id="inst-fold-lbl">15.2 mm</span></label>
               <input id="inst-fold" type="range" min="9.5" max="22.0" step="0.2" value="15.2" />
             </div>
             <div>
-              <label class="field-label">Vocal Tract Size <span class="val" id="inst-tract-lbl">88%</span></label>
+              <label class="field-label">Tract Scale <span class="val" id="inst-tract-lbl">88%</span></label>
               <input id="inst-tract" type="range" min="72" max="106" step="1" value="88" />
             </div>
           </div>
         </div>
-
-        <div class="card">
-          <h2>Real-Time Anatomy &amp; Waveform</h2>
-          <p class="sub">Drag toward the top-right "/u/ ooh" corner or raise Lip Pucker to watch the frontal lip opening form a circular horn and lower the acoustic resonances live.</p>
-          <canvas id="inst-tract-canvas" class="vis-canvas" width="520" height="330"></canvas>
-          <div class="vis-caption">
-            <span id="inst-state-lbl">Neutral /ə/ · Click Start to play</span>
-            <span id="inst-solver-lbl">Live 48 kHz 3D Physics</span>
-          </div>
-          <canvas id="inst-wave-canvas" class="vis-canvas" width="520" height="125" style="margin-top:10px;"></canvas>
-          <div class="vis-caption">
-            <span>Radiated acoustic pressure waveform</span>
-            <span>Zero audio samples</span>
-          </div>
-        </div>
-      </div>
+      </details>
     </section>
 
-    <!-- ===================== TAB 3: MORPH YOUR VOICE ===================== -->
+    <!-- ===================== MODE 3: MORPH YOUR VOICE ===================== -->
     <section class="tab-panel" id="tab-morph">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Morph Your Voice Into a Different Body</h2>
-          <p class="sub">Pick a sample clip, upload audio, or record your mic. Our 2.7 MB inverse network recovers your tongue, jaw, and vocal fold movements locally, then replays your words through a new physical body.</p>
+      <div class="strip">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button id="morph-go" class="btn-action" type="button" disabled>▶ Morph Voice</button>
+          <button id="morph-rec" class="btn-rec" type="button">● Record Mic</button>
+          <label class="btn-ghost" style="cursor:pointer;">
+            Upload Audio
+            <input id="morph-file" type="file" accept="audio/*" style="display:none;" />
+          </label>
+        </div>
 
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-            <button id="morph-rec" class="btn-danger" type="button">Record Mic (up to 6s)</button>
-            <label class="btn-secondary" style="cursor:pointer;">
-              Upload Audio
-              <input id="morph-file" type="file" accept="audio/*" style="display:none;" />
-            </label>
+        <div class="chips" id="morph-demos">
+          <span class="chips-lbl">Samples:</span>
+          <button class="chip" data-url="samples/exp_female_default.wav" data-name="Casual Female (48 kHz)">Casual Female</button>
+          <button class="chip" data-url="samples/exp_male_happy.wav" data-name="Expressive Male (48 kHz)">Expressive Male</button>
+          <button class="chip" data-url="samples/ears_male_studio.wav" data-name="Studio Male (48 kHz)">Studio Male</button>
+          <button class="chip" data-url="samples/sung_scale.wav" data-name="Sung Scale">Sung Scale</button>
+        </div>
+
+        <div class="chips" id="morph-presets">
+          <span class="chips-lbl">Target Body:</span>
+          <button class="chip" data-fold="0" data-tract="0" data-pitch="0" data-whisp="0">Natural Match</button>
+          <button class="chip" data-fold="5.0" data-tract="10" data-pitch="-5" data-whisp="0">Giant Bass (+5 mm)</button>
+          <button class="chip" data-fold="-3.5" data-tract="-9" data-pitch="6" data-whisp="0">Bright Soprano (-3.5 mm)</button>
+          <button class="chip" data-fold="0" data-tract="0" data-pitch="0" data-whisp="1">Pure Whisper</button>
+          <button class="chip" data-fold="-4.0" data-tract="-12" data-pitch="7" data-whisp="0">Tiny Tract</button>
+        </div>
+
+        <div id="morph-src-box" class="result-box">
+          <div class="result-meta">
+            <span style="color:var(--amber);">ORIGINAL AUDIO</span>
+            <span id="morph-src-name" style="color:var(--muted);">Ready</span>
           </div>
+          <audio id="morph-src-audio" controls playsinline></audio>
+        </div>
 
-          <label class="field-label">Or click an instant 48 kHz sample clip:</label>
-          <div class="chips" id="morph-demos">
-            <button class="chip" data-url="samples/exp_female_default.wav" data-name="Casual Female (48 kHz)">Casual Female</button>
-            <button class="chip" data-url="samples/exp_male_happy.wav" data-name="Expressive Male (48 kHz)">Expressive Male</button>
-            <button class="chip" data-url="samples/ears_male_studio.wav" data-name="Studio Male (48 kHz)">Studio Male</button>
-            <button class="chip" data-url="samples/sung_scale.wav" data-name="Sung Vowel Scale">Sung Vowel Scale</button>
-          </div>
+        <div class="progress-wrap" id="morph-prog">
+          <div class="progress-bar"><div class="progress-fill" id="morph-prog-fill"></div></div>
+          <div class="progress-text" id="morph-prog-text">Ready…</div>
+        </div>
 
-          <div id="morph-src-box" class="result-box" style="margin-top:8px;">
-            <div class="result-meta">
-              <span class="badge human" style="margin:0;">ORIGINAL AUDIO</span>
-              <span id="morph-src-name">Ready</span>
+        <div class="result-box" id="morph-res">
+          <div class="result-meta">
+            <span id="morph-meta-txt">Ready</span>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <span id="morph-vis-time" style="color:var(--muted);">0.00 / 0.00 s</span>
+              <a id="morph-dl" class="btn-ghost" style="padding:4px 10px; font-size:11px;" download="glassvoice-morphed.wav">↓ WAV</a>
             </div>
-            <audio id="morph-src-audio" controls playsinline></audio>
           </div>
+          <audio id="morph-audio" controls playsinline></audio>
+          <div class="phones-line" id="morph-anat-txt"></div>
+        </div>
+      </div>
 
-          <label class="field-label" style="margin-top:14px;">1-Click Body Presets:</label>
-          <div class="chips" id="morph-presets">
-            <button class="chip" data-fold="0" data-tract="0" data-pitch="0" data-whisp="0">Natural Match</button>
-            <button class="chip" data-fold="5.0" data-tract="10" data-pitch="-5" data-whisp="0">Giant Bass (+5 mm)</button>
-            <button class="chip" data-fold="-3.5" data-tract="-9" data-pitch="6" data-whisp="0">Bright Soprano (-3.5 mm)</button>
-            <button class="chip" data-fold="0" data-tract="0" data-pitch="0" data-whisp="1">Pure Physical Whisper</button>
-            <button class="chip" data-fold="-4.0" data-tract="-12" data-pitch="7" data-whisp="0">Tiny Vocal Tract</button>
-          </div>
-
-          <div class="row-2">
+      <details class="drawer">
+        <summary>
+          <span>Fine-Tune Target Body &amp; Traces</span>
+          <span id="morph-vis-label" style="color:var(--dim); font-weight:500;">Fold · Tract · Pitch · Whisper ▾</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="sliders-grid">
             <div>
-              <label class="field-label">Vocal Fold Length <span class="val" id="m-fold-val">0.0 mm</span></label>
+              <label class="field-label">Fold Δ <span class="val" id="m-fold-val">0.0 mm</span></label>
               <input id="m-fold" type="range" min="-5.0" max="6.0" step="0.2" value="0" />
             </div>
             <div>
-              <label class="field-label">Vocal Tract Size <span class="val" id="m-tract-val">0%</span></label>
+              <label class="field-label">Tract Δ <span class="val" id="m-tract-val">0%</span></label>
               <input id="m-tract" type="range" min="-14" max="14" step="1" value="0" />
             </div>
-          </div>
-          <div class="row-2">
             <div>
-              <label class="field-label">Pitch Shift <span class="val" id="m-pitch-val">0.0 st</span></label>
+              <label class="field-label">Pitch <span class="val" id="m-pitch-val">0.0 st</span></label>
               <input id="m-pitch" type="range" min="-10" max="10" step="0.5" value="0" />
             </div>
-            <div style="display:flex; align-items:flex-end; padding-bottom:6px;">
-              <label style="display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:500; cursor:pointer; color:var(--text);">
-                <input id="m-whisper" type="checkbox" style="width:16px; height:16px; accent-color:var(--mint);" />
-                Pure Physical Whisper
+            <div style="display:flex; align-items:flex-end; padding-bottom:4px;">
+              <label style="display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:11.5px; cursor:pointer; color:var(--text);">
+                <input id="m-whisper" type="checkbox" style="width:15px; height:15px; accent-color:var(--mint);" />
+                Pure Whisper
               </label>
             </div>
           </div>
-
-          <button id="morph-go" class="btn-primary" style="margin-top:14px;" type="button" disabled>Recover Muscles &amp; Morph Voice</button>
-
-          <div class="progress-wrap" id="morph-prog">
-            <div class="progress-bar"><div class="progress-fill" id="morph-prog-fill"></div></div>
-            <div class="progress-text" id="morph-prog-text">Ready…</div>
-          </div>
-
-          <div class="result-box" id="morph-res">
-            <div class="result-meta">
-              <span id="morph-meta-txt">Ready</span>
-              <a id="morph-dl" class="btn-secondary" style="padding:5px 11px; font-size:12px;" download="glassvoice-morphed.wav">Download WAV</a>
-            </div>
-            <audio id="morph-audio" controls playsinline></audio>
-            <div class="phones-line" id="morph-anat-txt"></div>
-          </div>
+          <canvas id="morph-trace-canvas" class="trace-canvas" width="960" height="90"></canvas>
         </div>
-
-        <div class="card">
-          <h2>Recovered Vocal-Tract Motion</h2>
-          <p class="sub">After the inverse model extracts your muscle trajectories from audio, play the morphed result to watch your new simulated anatomy articulate every word.</p>
-          <canvas id="morph-tract-canvas" class="vis-canvas" width="520" height="330"></canvas>
-          <div class="vis-caption">
-            <span id="morph-vis-label">Load a clip or record your mic to begin</span>
-            <span id="morph-vis-time">0.00 / 0.00 s</span>
-          </div>
-          <canvas id="morph-trace-canvas" class="vis-canvas" width="520" height="125" style="margin-top:10px;"></canvas>
-          <div class="legend">
-            <span><i class="dot" style="background:#65e6c6"></i>Breath Support</span>
-            <span><i class="dot" style="background:#87cfff"></i>Pitch Tension (CT)</span>
-            <span><i class="dot" style="background:#ffcb82"></i>Velum (Nasality)</span>
-            <span><i class="dot" style="background:#ff8fa0"></i>Lip Rounding</span>
-          </div>
-        </div>
-      </div>
+      </details>
     </section>
 
-    <!-- ===================== TAB 4: 3D DEMOS & BENCHMARKS ===================== -->
+    <!-- ===================== MODE 4: 3D DEMOS & BENCHMARKS ===================== -->
     <section class="tab-panel" id="tab-gallery">
-      <div class="section-head">
+      <div class="demo-head">
         <h2>Highlight Reel</h2>
-        <span>100% genuine 3D vocal-tract physics rendered at 48 kHz, zero audio splicing</span>
+        <span>100% 3D physical vocal-tract synthesis · zero neural vocoders</span>
       </div>
-
       <div class="featured-video">
         <video controls playsinline preload="metadata">
           <source src="x-launch/01_hero_hook_glassvoice.mp4?v=12" type="video/mp4" />
         </video>
         <div class="vid-body">
-          <span class="badge mint">22-SECOND OVERVIEW</span>
-          <h3>Singing Duets, Exploded 83-Muscle Yodel, Lip Trills, Voice Crack &amp; Beatboxing</h3>
-          <p>A quick tour of what a single 3D physical vocal tract can do when driven directly by muscles: holiday duet singing, an Alpine yodel in exploded anatomical view, physical lip trills, a lungs-to-glottis voice crack, body morphing, and pure vocal-tract beatboxing.</p>
+          <h3>Holiday Duets, Exploded 83-Muscle Yodel, Lip Trills, Voice Crack &amp; Beatboxing</h3>
+          <p>Everything generated from simulated lungs, 2-layer vocal folds, 83 anatomical muscles, and a 3D MRI vocal tract at 48 kHz.</p>
         </div>
       </div>
 
-      <div class="section-head">
-        <h2>3D Singing Duets &amp; Vocal Tricks</h2>
-        <span>Every voice, breath fade, and drum beat comes straight from the 3D simulator</span>
+      <div class="demo-head">
+        <h2>3D Singing, Anatomy &amp; Tricks</h2>
+        <span>Click any video to hear pure 3D physical audio</span>
       </div>
-
       <div class="video-grid">
         <div class="vid-card">
           <video controls playsinline preload="metadata">
             <source src="x-launch/glassvoice_baby_its_cold_outside_3d.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge mint">DUET · 0.636 MEAN eSTOI · 0.730 PEAK</span>
-            <h3>"Baby, It's Cold Outside" (3D Soprano &amp; Baritone Duet)</h3>
-            <p>Two separate 3D vocal tracts (10.5 mm soprano folds and 14.8 mm baritone folds) with live simulated vocal cords, lung air pressure, pitch, and natural overlapping breath fades.</p>
+            <h3>"Baby, It's Cold Outside" (Soprano &amp; Baritone Duet)</h3>
+            <p>10.5 mm female soprano folds trading lines with 14.8 mm male baritone folds (0.730 peak eSTOI).</p>
           </div>
         </div>
 
@@ -1118,9 +964,8 @@
             <source src="x-launch/05b_last_christmas_3d.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge mint">SINGING + PHYSICAL BEATBOX · ZERO DRUM SAMPLES</span>
             <h3>"Last Christmas" (Tenor + 3D Vocal-Tract Beatboxer)</h3>
-            <p>Left head sings the chorus; right head beatboxes the entire kick, clap-snare, and sleigh-shaker groove using only simulated lip plosives, tongue bursts, and silent inhales.</p>
+            <p>Left head sings the chorus; right head beatboxes every kick, snare, and hi-hat physically.</p>
           </div>
         </div>
 
@@ -1129,9 +974,8 @@
             <source src="x-launch/02b_exploded_muscles_glassvoice.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge">83 MUSCLES · EXPLODED VIEW</span>
-            <h3>Exploded 3D Anatomy: Yodel, Tongue Roll, Lip Trill &amp; Whisper</h3>
-            <p>Watch all 83 muscles, laryngeal fascia, tongue, and lips separate outward while performing an Alpine yodel, alveolar tongue roll, physical lip trill, and open-glottis whisper.</p>
+            <h3>Exploded 83 Muscles: Yodel, Tongue Roll, Lip Trill &amp; Whisper</h3>
+            <p>Muscles, fascia, tongue, and lips separate outward while articulating live vocal tricks.</p>
           </div>
         </div>
 
@@ -1140,9 +984,8 @@
             <source src="x-launch/02c_lungs_glottis_voice_crack.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge">LUNGS TO GLOTTIS</span>
-            <h3>Simulated Lungs, Trachea &amp; Real Physical Voice Cracking</h3>
-            <p>Coupled 5-lobe lungs and diaphragm pressure drive the 2-layer vocal folds until they physically break from 174 Hz chest voice into 284 Hz falsetto, then refill on inhale.</p>
+            <h3>Coupled Lungs, Trachea &amp; Physical Voice Cracking</h3>
+            <p>5-lobe lung pressure drives the 2-layer folds until they snap from 174 Hz chest into 284 Hz falsetto.</p>
           </div>
         </div>
 
@@ -1151,9 +994,8 @@
             <source src="x-launch/04_vocal_tricks_morph_whisper.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge">DIRECT ANATOMY EDITING</span>
-            <h3>3D Body Morph &amp; Buzz-Free Physical Whisper</h3>
-            <p>One voice recording re-synthesized through four different bodies: natural match, giant bass (+5.5 mm folds), bright soprano (-2.5 mm), and pure open-glottis whisper.</p>
+            <h3>3D Body Morph &amp; Open-Glottis Physical Whisper</h3>
+            <p>One recording re-synthesized through matched, giant bass, bright soprano, and whisper bodies.</p>
           </div>
         </div>
 
@@ -1162,81 +1004,41 @@
             <source src="x-launch/06_american_tts_v14_browser.mp4?v=12" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <span class="badge">PURE TEXT-TO-SPEECH · 3.5M PARAMS</span>
-            <h3>Pure American Text-to-Speech (Zero Reference Audio)</h3>
-            <p>Typed English mapped straight to 100 Hz muscle commands across four American voices and physical whisper, running natively in the browser.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-head">
-        <h2>Quality vs. Size &amp; Benchmarks</h2>
-        <span>Honest comparison against conventional neural TTS and older articulatory models</span>
-      </div>
-
-      <div class="video-grid">
-        <div class="vid-card">
-          <img src="media/card_pareto_frontier.png?v=12" alt="Speech quality vs neural parameters chart comparing Glassvoice against articulatory and neural TTS models" />
-          <div class="vid-body">
-            <span class="badge mint">480× PHYSICS LEVERAGE</span>
-            <h3>Why a 3.5M-Parameter Model Can Speak</h3>
-            <p>Instead of predicting 48,000 audio samples per second, the neural network only predicts 100 Hz muscle trajectories. The 3D physics engine handles airflow, resonance, and vocal-fold vibration.</p>
+            <h3>Pure American Text-to-Speech (Trained on 56 Minutes)</h3>
+            <p>3.5M-param motor network maps typed English straight to 100 Hz muscles across 4 voices + whisper.</p>
           </div>
         </div>
 
         <div class="vid-card">
-          <img src="media/card_benchmarks.png?v=12" alt="Glassvoice benchmark metrics: 0.732 eSTOI physics ceiling, 0.501 val32 TTS, 273x faster inverse solver" />
-          <div class="vid-body">
-            <span class="badge">VERIFIED METRICS</span>
-            <h3>Measured Ceilings, Generalization &amp; Inverse Speedup</h3>
-            <p>0.732 eSTOI physical reconstruction ceiling, 0.501 held-out TTS generalization, 273× faster acoustic-to-muscle inversion, and 90/90 passing Rust physics tests.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" style="margin-top:16px;">
-        <div class="grid-2" style="align-items:center;">
-          <div>
-            <span class="badge">3D CIRCULAR LIP ACOUSTICS</span>
-            <h2>Circular "/u/" Lip Pucker &amp; Acoustic Lip-Horn</h2>
-            <p class="sub">Realistic vowels require lips that purse forward into a circular horn rather than just opening vertically. Try it live in the "Play Live Tract" tab or inspect the frontal lip gauge during speech.</p>
-            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
-              <a class="btn-secondary" href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Source Code on GitHub</a>
-              <a class="btn-secondary" href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Weights on Hugging Face</a>
-            </div>
-          </div>
-          <video controls playsinline preload="metadata" style="width:100%; border-radius:12px; border:1px solid var(--border); background:#000;">
+          <video controls playsinline preload="metadata">
             <source src="x-launch/02_lip_pucker_and_anatomy.mp4?v=12" type="video/mp4" />
           </video>
+          <div class="vid-body">
+            <h3>Real-Time Vowel Glide &amp; Circular "/u/" Lip Horn</h3>
+            <p>Frontal and sagittal 3D views gliding /i/ → /a/ → /u/ → /a/ → /i/ live in Rust/WASM.</p>
+          </div>
+        </div>
+
+        <div class="vid-card">
+          <img src="media/card_pareto_frontier.png?v=13" alt="Speech Quality vs. Model Size chart" />
+          <div class="vid-body">
+            <h3>Speech Quality vs. Model Size</h3>
+            <p>3.5M motor network on top of 3D physics (0% vocoder), with huge headroom to the 0.732 physics ceiling.</p>
+          </div>
         </div>
       </div>
-    </section>
 
-    <!-- ===================== HOW IT WORKS ===================== -->
-    <section class="how-grid" aria-label="How Glassvoice works">
-      <div class="how-card">
-        <div class="how-step">01 · INPUT</div>
-        <h3>Text, Live Touch, or Your Voice</h3>
-        <p>Type any English sentence, play the 2D vowel pad live, or record a few seconds of your own voice to recover its physical muscle movements.</p>
-      </div>
-      <div class="how-card">
-        <div class="how-step">02 · MOTOR CONTROL</div>
-        <h3>3.5 MB Neural Motor Network</h3>
-        <p>Instead of painting raw audio waveforms, a compact quantized Conformer predicts 26 biomechanical muscle and breath controls at 100 Hz inside WebAssembly.</p>
-      </div>
-      <div class="how-card">
-        <div class="how-step">03 · 3D PHYSICS</div>
-        <h3>48 kHz Biomechanical Vocal Tract</h3>
-        <p>Simulated lungs, 2-layer vocal folds, tongue, jaw, soft palate, and circular lips generate the final 48 kHz pressure wave directly from physics.</p>
+      <div class="vid-card" style="margin-top:14px;">
+        <img src="media/card_benchmarks.png?v=13" alt="Glassvoice Benchmarks: 0.732 peak eSTOI, 0.501 held-out TTS, 273x faster inverse solver" style="max-height:420px;" />
       </div>
     </section>
 
     <footer class="foot">
-      <div><strong>Glassvoice</strong> · Open-source 3D biomechanical vocal-tract synthesizer (MIT License)</div>
-      <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a> · <a href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">GitHub</a> · <a href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Hugging Face</a></div>
+      <div>GLASSVOICE · 3D physical vocal tract + 3.5 MB neural motor network (trained on 56 min of speech) · MIT License</div>
+      <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
-  <script src="playground-app.js?v=2"></script>
+  <script src="playground-app.js?v=4"></script>
 </body>
 </html>
