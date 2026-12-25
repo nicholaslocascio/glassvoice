@@ -3,187 +3,148 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Glassvoice · 3D Physical Vocal-Tract Synth</title>
-  <meta name="description" content="A 3D physical human vocal tract controlled by muscles and a 3.5 MB neural motor network, running locally in WebAssembly." />
+  <title>Glassvoice · 3D Physical Vocal Tract</title>
+  <meta name="description" content="An interactive 3D physical human vocal tract with 83 muscles driven by a 3.5 MB neural motor network running locally in WebAssembly." />
   <style>
     :root {
-      --bg: #000000;
-      --surface: #090A0D;
-      --surface-2: #111318;
-      --surface-3: #191C24;
-      --line: rgba(255, 255, 255, 0.11);
-      --line-hi: rgba(255, 255, 255, 0.28);
+      --bg: #050507;
+      --glass: rgba(20, 22, 28, 0.72);
+      --glass-hi: rgba(34, 37, 46, 0.82);
+      --surface: #0D0F14;
+      --border: rgba(255, 255, 255, 0.11);
+      --border-hi: rgba(255, 255, 255, 0.24);
       --text: #F5F5F7;
-      --muted: #8E94A0;
-      --dim: #5E636E;
+      --muted: #989DA8;
+      --dim: #666B76;
       --mint: #5BE3B6;
       --sky: #79C7FF;
-      --amber: #FFB85C;
-      --coral: #FF7B8E;
-      --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+      --coral: #FF7A8F;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+      --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
     }
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--bg);
+      background:
+        radial-gradient(900px 520px at 50% 0%, rgba(121, 199, 255, 0.07), transparent 65%),
+        var(--bg);
       color: var(--text);
       font-family: var(--sans);
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
-    a { color: var(--muted); text-decoration: none; }
+    a { color: var(--muted); text-decoration: none; transition: color 0.15s; }
     a:hover { color: var(--text); }
 
-    /* Slim Top Bar (chimera.audio-style) */
+    /* Translucent Floating Header */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(0, 0, 0, 0.88);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      background: rgba(5, 5, 7, 0.72);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
     }
     .topbar-inner {
-      max-width: 1120px;
+      max-width: 1180px;
       margin: 0 auto;
-      height: 50px;
-      padding: 0 18px;
+      height: 56px;
+      padding: 0 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 14px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 9px;
-      font-weight: 700;
-      font-size: 13.5px;
-      letter-spacing: 0.22em;
-      text-transform: uppercase;
+      gap: 10px;
+      font-weight: 650;
+      font-size: 16px;
+      letter-spacing: -0.02em;
       color: var(--text);
     }
-    .brand-dot {
-      width: 7px;
-      height: 7px;
+    .brand-orb {
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
-      background: var(--mint);
+      background: radial-gradient(circle at 35% 30%, #FFFFFF, var(--sky) 45%, var(--mint) 100%);
+      box-shadow: 0 0 12px rgba(121, 199, 255, 0.45);
     }
+
+    /* Segmented Apple Pill Switcher */
     .mode-nav {
-      display: flex;
-      align-items: center;
-      gap: 4px;
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 2px;
     }
     .tab-btn {
-      border: 1px solid transparent;
+      border: 0;
       background: transparent;
       color: var(--muted);
-      padding: 6px 14px;
-      border-radius: 6px;
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      padding: 6px 15px;
+      border-radius: 999px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
-      transition: all 0.14s;
+      transition: background 0.16s, color 0.16s;
     }
     .tab-btn:hover { color: var(--text); }
     .tab-btn.active {
-      color: var(--text);
-      border-color: var(--line-hi);
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--text);
+      color: #050507;
+      font-weight: 600;
     }
+
     .ext-links {
       display: flex;
       align-items: center;
-      gap: 14px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      gap: 16px;
+      font-size: 13px;
+      font-weight: 500;
     }
-    @media (max-width: 700px) {
+    .ext-links a.link-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .ext-links a.link-pill:hover { background: rgba(255, 255, 255, 0.13); }
+    @media (max-width: 720px) {
       .topbar-inner { height: auto; padding: 10px 14px; flex-wrap: wrap; }
       .ext-links { display: none; }
     }
 
-    /* Main Console Container */
-    .console {
-      max-width: 1120px;
+    /* Main Container */
+    .shell {
+      max-width: 1180px;
       margin: 0 auto;
-      padding: 14px 18px 48px;
+      padding: 18px 22px 56px;
     }
 
-    /* Primary Head Stage (Always Above the Fold!) */
-    .stage-frame {
-      position: relative;
-      background: #020305;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    .stage-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 14px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-      flex-wrap: wrap;
-    }
-    .body-pills {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .body-pill {
-      border: 1px solid var(--line);
-      background: transparent;
-      color: var(--muted);
-      padding: 4px 10px;
-      border-radius: 5px;
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: all 0.14s;
-    }
-    .body-pill:hover { color: var(--text); border-color: var(--line-hi); }
-    .body-pill.active {
-      color: var(--mint);
-      border-color: rgba(91, 227, 182, 0.55);
-      background: rgba(91, 227, 182, 0.09);
-    }
-    .stage-status {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--dim);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .status-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--mint);
-    }
-
-    .head-canvas-wrap {
+    /* Hero Floating 3D Obsidian Stage (No boxy console frames!) */
+    .stage-wrap {
       position: relative;
       width: 100%;
-      height: 470px;
-      background: #020305;
+      height: 500px;
+      border-radius: 26px;
+      overflow: hidden;
+      background:
+        radial-gradient(640px 420px at 50% 48%, rgba(110, 185, 255, 0.09), transparent 72%),
+        #020305;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.65);
     }
     @media (max-width: 700px) {
-      .head-canvas-wrap { height: 340px; }
+      .stage-wrap { height: 360px; border-radius: 20px; }
     }
     #head3d-mount {
       width: 100%;
@@ -191,238 +152,293 @@
       cursor: grab;
     }
     #head3d-mount:active { cursor: grabbing; }
+
     .head-loading {
       position: absolute;
       inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-family: var(--mono);
-      font-size: 12px;
+      font-size: 14px;
       color: var(--muted);
-      pointer-events: none;
-    }
-    .hud-overlay {
-      position: absolute;
-      right: 18px;
-      bottom: 14px;
-      display: flex;
-      gap: 20px;
-      pointer-events: none;
-      text-align: right;
-    }
-    .hud-stat .hk {
-      font-family: var(--mono);
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      color: var(--dim);
-      text-transform: uppercase;
-    }
-    .hud-stat .hv {
-      font-family: var(--mono);
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text);
-      margin-top: 2px;
-    }
-    .hud-stat .hv.mint { color: var(--mint); }
-    .hud-stat .hv.sky { color: var(--sky); }
-    .stage-hint {
-      position: absolute;
-      left: 16px;
-      bottom: 14px;
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--dim);
       pointer-events: none;
     }
 
-    /* Engine switcher (hidden on public static hosts) */
-    .engine-toggle {
-      display: none;
-      gap: 4px;
+    /* Floating Frosted-Glass Overlays on the 3D Stage */
+    .glass-bar-top {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+      flex-wrap: wrap;
     }
-    .engine-toggle button {
-      border: 1px solid var(--line);
+    .glass-pill-group {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+    }
+    .view-pill {
+      border: 0;
       background: transparent;
       color: var(--muted);
-      padding: 3px 9px;
-      border-radius: 4px;
-      font-family: var(--mono);
-      font-size: 10.5px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .view-pill:hover { color: var(--text); }
+    .view-pill.active {
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .explode-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .explode-pill input[type="range"] {
+      width: 96px;
+      accent-color: var(--sky);
       cursor: pointer;
     }
-    .engine-toggle button.active {
-      color: var(--mint);
-      border-color: rgba(91, 227, 182, 0.45);
+
+    .status-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
     }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--mint);
+    }
+
+    .glass-bar-bottom {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .stage-hint {
+      font-size: 12px;
+      color: rgba(245, 245, 247, 0.42);
+    }
+    .hud-chip {
+      display: inline-flex;
+      gap: 16px;
+      padding: 8px 15px;
+      border-radius: 999px;
+      background: rgba(10, 12, 16, 0.62);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .hud-chip b {
+      color: var(--text);
+      font-weight: 600;
+      margin-left: 5px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .hud-chip b.mint { color: var(--mint); }
+    @media (max-width: 700px) {
+      .hud-chip { display: none; }
+    }
+
+    .engine-toggle { display: none; gap: 4px; }
+    .engine-toggle button {
+      border: 0; border-radius: 999px; padding: 3px 9px; font-size: 11px;
+      background: transparent; color: var(--muted); cursor: pointer;
+    }
+    .engine-toggle button.active { background: rgba(255, 255, 255, 0.14); color: var(--text); }
 
     /* Mode Panels */
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
-    /* Primary Action Strip (Directly Under the Head) */
-    .strip {
-      margin-top: 10px;
+    /* Spotlight-Style Frosted Command Dock */
+    .dock {
+      margin-top: 14px;
       background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 16px 18px;
     }
-    .speak-row {
+    .speak-dock {
       display: grid;
-      grid-template-columns: auto 1fr auto auto;
+      grid-template-columns: 1fr auto auto auto;
       gap: 10px;
       align-items: center;
     }
     @media (max-width: 820px) {
-      .speak-row { grid-template-columns: 1fr; }
+      .speak-dock { grid-template-columns: 1fr; }
     }
 
-    .btn-action {
-      border: 1px solid rgba(255, 184, 92, 0.72);
-      background: rgba(255, 184, 92, 0.12);
-      color: var(--amber);
-      border-radius: 7px;
-      padding: 11px 22px;
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.14s, transform 0.08s;
-    }
-    .btn-action:hover { background: rgba(255, 184, 92, 0.22); }
-    .btn-action:active { transform: scale(0.99); }
-    .btn-action:disabled { opacity: 0.45; cursor: wait; }
-
-    .btn-ghost {
-      border: 1px solid var(--line);
-      background: transparent;
+    input[type="text"], select {
+      background: rgba(255, 255, 255, 0.04);
       color: var(--text);
-      border-radius: 7px;
-      padding: 9px 14px;
-      font-family: var(--mono);
-      font-size: 11.5px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px 15px;
+      font-family: var(--sans);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    input[type="text"]:focus, select:focus {
+      border-color: var(--border-hi);
+      background: rgba(255, 255, 255, 0.06);
+    }
+    select { font-size: 13.5px; font-weight: 500; padding: 12px 13px; }
+
+    .btn-primary {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 24px;
+      font-family: var(--sans);
+      font-size: 14.5px;
       font-weight: 600;
-      letter-spacing: 0.04em;
       cursor: pointer;
-      transition: border-color 0.14s, background 0.14s;
+      color: #050507;
+      background: var(--text);
+      white-space: nowrap;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn-primary:hover { opacity: 0.90; }
+    .btn-primary:active { transform: scale(0.985); }
+    .btn-primary:disabled { opacity: 0.42; cursor: wait; }
+
+    .btn-soft {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
       display: inline-flex;
       align-items: center;
       gap: 6px;
     }
-    .btn-ghost:hover {
-      border-color: var(--line-hi);
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .btn-ghost.active {
-      border-color: var(--mint);
-      color: var(--mint);
-      background: rgba(91, 227, 182, 0.09);
-    }
+    .btn-soft:hover { background: rgba(255, 255, 255, 0.10); border-color: var(--border-hi); }
+    .btn-soft.active { background: rgba(91, 227, 182, 0.16); border-color: rgba(91, 227, 182, 0.5); color: var(--mint); }
     .btn-rec {
-      border: 1px solid rgba(255, 123, 142, 0.45);
-      background: rgba(255, 123, 142, 0.10);
+      border: 1px solid rgba(255, 122, 143, 0.42);
+      background: rgba(255, 122, 143, 0.12);
       color: var(--coral);
-      border-radius: 7px;
-      padding: 9px 14px;
-      font-family: var(--mono);
-      font-size: 11.5px;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-family: var(--sans);
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
     }
-    .btn-rec:hover { background: rgba(255, 123, 142, 0.18); }
+    .btn-rec:hover { background: rgba(255, 122, 143, 0.20); }
 
-    input[type="text"], textarea, select {
-      background: #040507;
-      color: var(--text);
-      border: 1px solid var(--line);
-      border-radius: 7px;
-      padding: 11px 13px;
-      font-family: var(--sans);
-      font-size: 14.5px;
-      outline: none;
-      transition: border-color 0.14s;
-    }
-    input[type="text"]:focus, textarea:focus, select:focus {
-      border-color: var(--line-hi);
-    }
-    .text-input {
-      width: 100%;
-      min-height: 44px;
-      height: 44px;
-      resize: none;
-      line-height: 1.35;
-    }
-    select {
-      font-family: var(--mono);
-      font-size: 12px;
-      padding: 11px 12px;
-    }
-
-    /* Quick Example Chips */
+    /* Soft Rounded Example Pills */
     .chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
+      gap: 7px;
+      margin-top: 12px;
       align-items: center;
     }
     .chips-lbl {
-      font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 12px;
       color: var(--dim);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+      font-weight: 500;
       margin-right: 4px;
     }
     .chip {
-      border: 1px solid var(--line);
-      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      background: rgba(255, 255, 255, 0.04);
       color: var(--muted);
-      border-radius: 5px;
-      padding: 5px 10px;
-      font-family: var(--mono);
-      font-size: 11.5px;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 500;
       cursor: pointer;
-      transition: all 0.14s;
+      transition: all 0.15s;
     }
     .chip:hover {
       color: var(--text);
-      border-color: var(--line-hi);
-      background: rgba(255, 255, 255, 0.05);
+      background: rgba(255, 255, 255, 0.10);
+      border-color: var(--border-hi);
     }
 
-    /* Progress & Audio Result */
+    /* Progress & Audio Playback */
     .progress-wrap { margin-top: 12px; display: none; }
     .progress-wrap.show { display: block; }
     .progress-bar {
-      height: 3px;
-      background: rgba(255, 255, 255, 0.08);
+      height: 4px;
+      background: rgba(255, 255, 255, 0.09);
       border-radius: 99px;
       overflow: hidden;
     }
     .progress-fill {
       height: 100%;
       width: 0%;
-      background: var(--amber);
+      background: linear-gradient(90deg, var(--sky), var(--mint));
       transition: width 0.12s linear;
     }
     .progress-text {
       margin-top: 6px;
-      font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--muted);
     }
     .result-box {
-      margin-top: 12px;
-      padding: 12px 14px;
-      border-radius: 8px;
-      background: #040507;
-      border: 1px solid var(--line);
+      margin-top: 13px;
+      padding: 13px 15px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
       display: none;
     }
     .result-box.show { display: block; }
@@ -432,12 +448,11 @@
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12.5px;
       color: var(--mint);
       margin-bottom: 8px;
     }
-    audio { width: 100%; height: 34px; }
+    audio { width: 100%; height: 36px; }
     .phones-line {
       margin-top: 7px;
       font-family: var(--mono);
@@ -446,39 +461,36 @@
       word-break: break-word;
     }
 
-    /* Collapsible "Tune Anatomy" Drawer (Keeps Sliders Out of the Way!) */
+    /* Collapsible Fine-Tune Drawer */
     details.drawer {
-      margin-top: 10px;
+      margin-top: 12px;
       background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 0 16px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 0 18px;
     }
     details.drawer summary {
       list-style: none;
-      padding: 12px 0;
+      padding: 14px 0;
       cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      font-size: 13.5px;
+      font-weight: 500;
       color: var(--muted);
     }
     details.drawer summary::-webkit-details-marker { display: none; }
     details.drawer summary:hover { color: var(--text); }
     .drawer-body {
-      padding: 4px 0 16px;
+      padding: 4px 0 18px;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
     }
     .sliders-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      margin-top: 12px;
+      gap: 16px;
+      margin-top: 14px;
     }
     @media (max-width: 780px) {
       .sliders-grid { grid-template-columns: repeat(2, 1fr); }
@@ -487,183 +499,147 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12px;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 6px;
     }
-    label.field-label span.val { color: var(--text); font-weight: 600; }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--mint);
-      cursor: pointer;
-    }
+    label.field-label span.val { font-family: var(--mono); font-size: 11.5px; color: var(--text); font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--sky); cursor: pointer; }
     .trace-canvas {
       width: 100%;
-      height: 88px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: #030406;
+      height: 86px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #050608;
       display: block;
-      margin-top: 12px;
+      margin-top: 14px;
     }
     .legend {
       display: flex;
-      gap: 14px;
+      gap: 16px;
       flex-wrap: wrap;
-      font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 11.5px;
       color: var(--dim);
-      margin-top: 7px;
+      margin-top: 8px;
     }
-    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 
-    /* Tab 2: Live Play Piano & Pad */
+    /* Mode 2: Play Live */
     .play-grid {
       display: grid;
       grid-template-columns: 1fr 1.25fr;
       gap: 14px;
       align-items: stretch;
-      margin-top: 12px;
+      margin-top: 14px;
     }
-    @media (max-width: 780px) {
-      .play-grid { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 780px) { .play-grid { grid-template-columns: 1fr; } }
     .pad-wrap {
       position: relative;
       width: 100%;
-      min-height: 165px;
-      border-radius: 8px;
+      min-height: 164px;
+      border-radius: 16px;
       overflow: hidden;
-      border: 1px solid var(--line);
-      background: #040507;
+      border: 1px solid var(--border);
+      background:
+        radial-gradient(circle at 82% 20%, rgba(91, 227, 182, 0.14), transparent 45%),
+        radial-gradient(circle at 18% 20%, rgba(121, 199, 255, 0.12), transparent 45%),
+        #050609;
       cursor: crosshair;
       touch-action: none;
       user-select: none;
     }
     .pad-corner {
       position: absolute;
-      font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 11.5px;
       font-weight: 600;
-      padding: 4px 7px;
+      padding: 6px 10px;
       pointer-events: none;
+      color: var(--muted);
     }
-    .pad-tl { top: 6px; left: 6px; color: var(--sky); }
-    .pad-tr { top: 6px; right: 6px; color: var(--mint); }
-    .pad-bl { bottom: 6px; left: 6px; color: var(--amber); }
-    .pad-br { bottom: 6px; right: 6px; color: var(--coral); }
+    .pad-tl { top: 4px; left: 4px; color: var(--sky); }
+    .pad-tr { top: 4px; right: 4px; color: var(--mint); }
+    .pad-bl { bottom: 4px; left: 4px; }
+    .pad-br { bottom: 4px; right: 4px; color: var(--coral); }
     .pad-puck {
       position: absolute;
-      width: 18px;
-      height: 18px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
       transform: translate(-50%, -50%);
       pointer-events: none;
-      border: 2px solid var(--mint);
-      background: rgba(91, 227, 182, 0.25);
+      background: #FFFFFF;
+      box-shadow: 0 0 0 6px rgba(121, 199, 255, 0.25);
     }
     .piano {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
-      gap: 5px;
+      gap: 6px;
     }
     .piano button {
-      border: 1px solid var(--line);
-      background: #040507;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
       color: var(--muted);
-      border-radius: 6px;
-      padding: 16px 4px;
-      font-family: var(--mono);
-      font-size: 12px;
+      border-radius: 11px;
+      padding: 15px 4px;
+      font-family: var(--sans);
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
+      transition: all 0.12s;
     }
     .piano button:hover, .piano button.active {
-      border-color: var(--amber);
-      color: var(--amber);
-      background: rgba(255, 184, 92, 0.12);
+      background: var(--text);
+      border-color: var(--text);
+      color: #050507;
     }
     .wave-canvas {
       width: 100%;
       height: 76px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: #030406;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #050609;
       display: block;
       margin-top: 10px;
     }
 
-    /* Tab 4: Demos & Benchmarks */
+    /* Mode 4: 3D Demos & Benchmarks */
     .demo-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
       gap: 10px;
-      margin: 22px 0 12px;
+      margin: 24px 0 14px;
       flex-wrap: wrap;
     }
     .demo-head:first-child { margin-top: 4px; }
-    .demo-head h2 {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 650;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      font-family: var(--mono);
-    }
-    .demo-head span { font-size: 13px; color: var(--dim); }
-    .featured-video {
+    .demo-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+    .demo-head span { font-size: 13.5px; color: var(--muted); }
+    .featured-video, .vid-card {
       background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 10px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
       overflow: hidden;
     }
-    .featured-video video {
-      width: 100%;
-      max-height: 460px;
-      display: block;
-      background: #000;
-      object-fit: contain;
-    }
-    .video-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-    @media (max-width: 820px) {
-      .video-grid { grid-template-columns: 1fr; }
-    }
-    .vid-card {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    .vid-card video, .vid-card img {
-      width: 100%;
-      max-height: 320px;
-      display: block;
-      background: #000;
-      object-fit: contain;
-    }
-    .vid-body { padding: 13px 15px; }
-    .vid-body h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
-    .vid-body p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .featured-video video { width: 100%; max-height: 480px; display: block; background: #000; object-fit: contain; }
+    .video-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    @media (max-width: 820px) { .video-grid { grid-template-columns: 1fr; } }
+    .vid-card video, .vid-card img { width: 100%; max-height: 330px; display: block; background: #000; object-fit: contain; }
+    .vid-body { padding: 15px 18px; }
+    .vid-body h3 { margin: 0 0 5px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .vid-body p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
 
-    /* Minimal Footer */
+    /* Quiet Footer */
     .foot {
-      margin-top: 28px;
-      padding-top: 16px;
+      margin-top: 30px;
+      padding-top: 18px;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      font-family: var(--mono);
-      font-size: 11px;
+      font-size: 12.5px;
       color: var(--dim);
     }
   </style>
@@ -672,40 +648,42 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-dot"></span>
-        <span>GLASSVOICE</span>
+        <span class="brand-orb"></span>
+        <span>Glassvoice</span>
       </div>
       <nav class="mode-nav" role="tablist">
         <button class="tab-btn active" data-tab="tts" role="tab">Speak</button>
-        <button class="tab-btn" data-tab="instrument" role="tab">Play</button>
+        <button class="tab-btn" data-tab="instrument" role="tab">Play Live</button>
         <button class="tab-btn" data-tab="morph" role="tab">Morph</button>
         <button class="tab-btn" data-tab="gallery" role="tab">3D Demos</button>
       </nav>
       <div class="ext-links">
         <a href="https://github.com/nicholaslocascio/glassvoice" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Weights</a>
+        <a class="link-pill" href="https://huggingface.co/nicholaslocascio/glassvoice" target="_blank" rel="noopener">Weights</a>
       </div>
     </div>
   </header>
 
-  <main class="console">
-    <!-- ===================== SHARED ABOVE-THE-FOLD 3D GLASS HEAD STAGE ===================== -->
-    <section class="stage-frame" id="hero-stage">
-      <div class="stage-top">
-        <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
-          <div class="body-pills" id="head-view-pills">
-            <button type="button" class="body-pill active" data-head-mode="glass">3D Glass</button>
-            <button type="button" class="body-pill" data-head-mode="explode">Explode 83 Muscles</button>
-            <button type="button" class="body-pill" data-head-mode="cutaway">Cutaway</button>
+  <main class="shell">
+    <!-- ===================== FLOATING 3D GLASS HEAD STAGE ===================== -->
+    <section class="stage-wrap" id="hero-stage">
+      <div id="head3d-mount"></div>
+      <div class="head-loading" id="head3d-loading">Loading 3D Glass Head &amp; 83 muscles…</div>
+
+      <div class="glass-bar-top">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <div class="glass-pill-group" id="head-view-pills">
+            <button type="button" class="view-pill active" data-head-mode="glass">Glass</button>
+            <button type="button" class="view-pill" data-head-mode="explode">Explode</button>
+            <button type="button" class="view-pill" data-head-mode="cutaway">Cutaway</button>
           </div>
-          <div class="body-pills" id="quick-body-pills">
-            <button type="button" class="body-pill active" data-quick-spk="jerry" data-quick-style="default" data-quick-fold="14.5" data-quick-tract="88">Male</button>
-            <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="default" data-quick-fold="11.1" data-quick-tract="81">Female</button>
-            <button type="button" class="body-pill" data-quick-spk="thomas_bass" data-quick-style="default" data-quick-fold="19.5" data-quick-tract="96">Bass</button>
-            <button type="button" class="body-pill" data-quick-spk="talia" data-quick-style="whisper" data-quick-fold="11.1" data-quick-tract="81">Whisper</button>
-          </div>
+          <label class="explode-pill" title="Smoothly separate all 83 muscles, skull, jaw, and glass visor">
+            <span>Explode</span>
+            <input id="head-explode-slider" type="range" min="0" max="100" step="1" value="0" />
+          </label>
         </div>
-        <div class="stage-status">
+
+        <div class="status-pill">
           <div class="engine-toggle" id="engine-toggle" role="group" aria-label="Inference engine">
             <button id="eng-wasm" class="active" type="button">WASM</button>
             <button id="eng-server" type="button" disabled>GPU</button>
@@ -715,30 +693,27 @@
         </div>
       </div>
 
-      <div class="head-canvas-wrap">
-        <div id="head3d-mount"></div>
-        <div class="head-loading" id="head3d-loading">Loading 3D Glass Head &amp; 83 anatomical muscles…</div>
-        <div class="stage-hint" id="stage-hint">Drag 3D head to orbit · Scroll to zoom · Press Speak below</div>
-        <div class="hud-overlay">
-          <div class="hud-stat"><div class="hk">Air Pressure</div><div class="hv mint" id="hud-sup">0.0</div></div>
-          <div class="hud-stat"><div class="hk">Lips</div><div class="hv" id="hud-lip">NEUTRAL</div></div>
-          <div class="hud-stat"><div class="hk">Velum</div><div class="hv" id="hud-vel">SHUT</div></div>
-          <div class="hud-stat"><div class="hk">State</div><div class="hv sky" id="hud-state">READY</div></div>
+      <div class="glass-bar-bottom">
+        <div class="stage-hint" id="stage-hint">Drag 3D head to orbit · Scroll to zoom · Drag Explode to inspect 83 muscles</div>
+        <div class="hud-chip">
+          <span>Air<b class="mint" id="hud-sup">0.0</b></span>
+          <span>Lips<b id="hud-lip">NEUTRAL</b></span>
+          <span>Velum<b id="hud-vel">SHUT</b></span>
+          <span>Status<b id="hud-state">READY</b></span>
         </div>
       </div>
     </section>
 
     <!-- ===================== MODE 1: SPEAK ===================== -->
     <section class="tab-panel active" id="tab-tts">
-      <div class="strip">
-        <div class="speak-row">
-          <button id="tts-go" class="btn-action" type="button">▶ Speak</button>
-          <input id="tts-text" class="text-input" type="text" maxlength="260" value="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." aria-label="Text to speak" />
+      <div class="dock">
+        <div class="speak-dock">
+          <input id="tts-text" type="text" maxlength="260" value="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." placeholder="Type anything for the 3D vocal tract to speak…" aria-label="Text to speak" />
           <select id="tts-speaker" aria-label="Voice">
-            <option value="jerry" selected>Jerry (Male)</option>
-            <option value="talia">Talia (Female)</option>
-            <option value="thomas">Thomas (Baritone)</option>
-            <option value="elisabeth">Elisabeth (Bright)</option>
+            <option value="jerry" selected>Jerry · Male</option>
+            <option value="talia">Talia · Female</option>
+            <option value="thomas">Thomas · Baritone</option>
+            <option value="elisabeth">Elisabeth · Bright</option>
             <option value="thomas_bass">Deep Bass</option>
             <option value="talia_warm">Warm Alto</option>
           </select>
@@ -747,12 +722,13 @@
             <option value="happy">Happy</option>
             <option value="sad">Soft</option>
             <option value="confused">Curious</option>
-            <option value="whisper">Whisper</option>
+            <option value="whisper">Pure Whisper</option>
           </select>
+          <button id="tts-go" class="btn-primary" type="button">Speak</button>
         </div>
 
         <div class="chips" id="tts-chips">
-          <span class="chips-lbl">Try:</span>
+          <span class="chips-lbl">Examples</span>
           <button class="chip" data-text="Hey! This entire vocal tract is running live inside your browser, with zero neural vocoder." data-spk="jerry" data-style="default">Browser Intro</button>
           <button class="chip" data-text="Shh, listen closely. Every whisper here is pure turbulent air rushing past open vocal folds." data-spk="talia" data-style="whisper">Pure Whisper</button>
           <button class="chip" data-text="Who knew two cool blue moons moved so smoothly through the room?" data-spk="talia" data-style="default">"Ooh" Lip Pucker</button>
@@ -770,7 +746,7 @@
             <span id="tts-meta-txt">Ready</span>
             <div style="display:flex; gap:10px; align-items:center;">
               <span id="tts-vis-time" style="color:var(--muted);">0.00 / 0.00 s</span>
-              <a id="tts-dl" class="btn-ghost" style="padding:4px 10px; font-size:11px;" download="glassvoice-tts.wav">↓ WAV</a>
+              <a id="tts-dl" class="btn-soft" style="padding:5px 12px; font-size:12px;" download="glassvoice-tts.wav">Download WAV</a>
             </div>
           </div>
           <audio id="tts-audio" controls playsinline></audio>
@@ -780,8 +756,8 @@
 
       <details class="drawer">
         <summary>
-          <span>Tune Anatomy &amp; Muscle Traces</span>
-          <span id="tts-vis-label" style="color:var(--dim); font-weight:500;">Fold · Tract · Pitch · Speed ▾</span>
+          <span>Anatomy &amp; Muscle Traces</span>
+          <span id="tts-vis-label" style="color:var(--dim);">Fold length · Tract size · Pitch · Speed ▾</span>
         </summary>
         <div class="drawer-body">
           <div class="sliders-grid">
@@ -802,8 +778,8 @@
               <input id="tts-rate" type="range" min="0.78" max="1.30" step="0.02" value="1.00" />
             </div>
           </div>
-          <div style="display:flex; justify-content:flex-end; margin-top:8px;">
-            <button id="tts-reset" class="btn-ghost" style="padding:4px 10px; font-size:11px;" type="button">Reset Sliders</button>
+          <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+            <button id="tts-reset" class="btn-soft" style="padding:5px 12px; font-size:12px;" type="button">Reset</button>
           </div>
           <canvas id="tts-trace-canvas" class="trace-canvas" width="960" height="90"></canvas>
           <div class="legend">
@@ -818,14 +794,14 @@
 
     <!-- ===================== MODE 2: PLAY LIVE ===================== -->
     <section class="tab-panel" id="tab-instrument">
-      <div class="strip">
+      <div class="dock">
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between;">
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button id="inst-toggle" class="btn-action" type="button">▶ Play Live</button>
-            <button id="inst-whisper" class="btn-ghost" type="button">Whisper: OFF</button>
-            <span id="inst-state-lbl" style="font-family:var(--mono); font-size:11.5px; color:var(--muted);">Drag head or pad below</span>
+            <button id="inst-toggle" class="btn-primary" type="button">Start Live 3D Audio</button>
+            <button id="inst-whisper" class="btn-soft" type="button">Whisper: Off</button>
+            <span id="inst-state-lbl" style="font-size:13px; color:var(--muted); margin-left:4px;">Drag vowel pad below</span>
           </div>
-          <span id="inst-cpu" style="font-family:var(--mono); font-size:11px; color:var(--dim);">48 kHz live physics</span>
+          <span id="inst-cpu" style="font-family:var(--mono); font-size:11.5px; color:var(--dim);">48 kHz live physics</span>
         </div>
 
         <div class="play-grid">
@@ -839,7 +815,7 @@
 
           <div style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <label class="field-label">Keys <span class="val" id="inst-pitch-val">130 Hz (C3)</span></label>
+              <label class="field-label">Notes <span class="val" id="inst-pitch-val">130 Hz (C3)</span></label>
               <div class="piano" id="inst-piano">
                 <button type="button" data-hz="110.0">A2</button>
                 <button type="button" data-hz="130.8" class="active">C3</button>
@@ -858,8 +834,8 @@
 
       <details class="drawer">
         <summary>
-          <span>Tune Live Controls</span>
-          <span style="color:var(--dim); font-weight:500;">Pitch · Breath · Lip Pucker · Velum · Fold · Tract ▾</span>
+          <span>Live Controls</span>
+          <span style="color:var(--dim);">Pitch · Breath · Lip Pucker · Nasality · Fold · Tract ▾</span>
         </summary>
         <div class="drawer-body">
           <div class="sliders-grid">
@@ -894,18 +870,20 @@
 
     <!-- ===================== MODE 3: MORPH YOUR VOICE ===================== -->
     <section class="tab-panel" id="tab-morph">
-      <div class="strip">
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button id="morph-go" class="btn-action" type="button" disabled>▶ Morph Voice</button>
-          <button id="morph-rec" class="btn-rec" type="button">● Record Mic</button>
-          <label class="btn-ghost" style="cursor:pointer;">
-            Upload Audio
-            <input id="morph-file" type="file" accept="audio/*" style="display:none;" />
-          </label>
+      <div class="dock">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button id="morph-rec" class="btn-rec" type="button">Record Mic</button>
+            <label class="btn-soft" style="cursor:pointer;">
+              Upload Audio
+              <input id="morph-file" type="file" accept="audio/*" style="display:none;" />
+            </label>
+          </div>
+          <button id="morph-go" class="btn-primary" type="button" disabled>Morph Voice</button>
         </div>
 
         <div class="chips" id="morph-demos">
-          <span class="chips-lbl">Samples:</span>
+          <span class="chips-lbl">Samples</span>
           <button class="chip" data-url="samples/exp_female_default.wav" data-name="Casual Female (48 kHz)">Casual Female</button>
           <button class="chip" data-url="samples/exp_male_happy.wav" data-name="Expressive Male (48 kHz)">Expressive Male</button>
           <button class="chip" data-url="samples/ears_male_studio.wav" data-name="Studio Male (48 kHz)">Studio Male</button>
@@ -913,7 +891,7 @@
         </div>
 
         <div class="chips" id="morph-presets">
-          <span class="chips-lbl">Target Body:</span>
+          <span class="chips-lbl">Target Body</span>
           <button class="chip" data-fold="0" data-tract="0" data-pitch="0" data-whisp="0">Natural Match</button>
           <button class="chip" data-fold="5.0" data-tract="10" data-pitch="-5" data-whisp="0">Giant Bass (+5 mm)</button>
           <button class="chip" data-fold="-3.5" data-tract="-9" data-pitch="6" data-whisp="0">Bright Soprano (-3.5 mm)</button>
@@ -923,7 +901,7 @@
 
         <div id="morph-src-box" class="result-box">
           <div class="result-meta">
-            <span style="color:var(--amber);">ORIGINAL AUDIO</span>
+            <span style="color:var(--sky);">Original Audio</span>
             <span id="morph-src-name" style="color:var(--muted);">Ready</span>
           </div>
           <audio id="morph-src-audio" controls playsinline></audio>
@@ -939,7 +917,7 @@
             <span id="morph-meta-txt">Ready</span>
             <div style="display:flex; gap:10px; align-items:center;">
               <span id="morph-vis-time" style="color:var(--muted);">0.00 / 0.00 s</span>
-              <a id="morph-dl" class="btn-ghost" style="padding:4px 10px; font-size:11px;" download="glassvoice-morphed.wav">↓ WAV</a>
+              <a id="morph-dl" class="btn-soft" style="padding:5px 12px; font-size:12px;" download="glassvoice-morphed.wav">Download WAV</a>
             </div>
           </div>
           <audio id="morph-audio" controls playsinline></audio>
@@ -950,7 +928,7 @@
       <details class="drawer">
         <summary>
           <span>Fine-Tune Target Body &amp; Traces</span>
-          <span id="morph-vis-label" style="color:var(--dim); font-weight:500;">Fold · Tract · Pitch · Whisper ▾</span>
+          <span id="morph-vis-label" style="color:var(--dim);">Fold · Tract · Pitch · Whisper ▾</span>
         </summary>
         <div class="drawer-body">
           <div class="sliders-grid">
@@ -967,8 +945,8 @@
               <input id="m-pitch" type="range" min="-10" max="10" step="0.5" value="0" />
             </div>
             <div style="display:flex; align-items:flex-end; padding-bottom:4px;">
-              <label style="display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:11.5px; cursor:pointer; color:var(--text);">
-                <input id="m-whisper" type="checkbox" style="width:15px; height:15px; accent-color:var(--mint);" />
+              <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; color:var(--text);">
+                <input id="m-whisper" type="checkbox" style="width:15px; height:15px; accent-color:var(--sky);" />
                 Pure Whisper
               </label>
             </div>
@@ -995,8 +973,8 @@
       </div>
 
       <div class="demo-head">
-        <h2>3D Singing, Anatomy &amp; Tricks</h2>
-        <span>Click any video to hear pure 3D physical audio</span>
+        <h2>3D Singing, Anatomy &amp; Benchmarks</h2>
+        <span>Click any clip to hear pure 3D physical audio</span>
       </div>
       <div class="video-grid">
         <div class="vid-card">
@@ -1078,18 +1056,18 @@
         </div>
       </div>
 
-      <div class="vid-card" style="margin-top:14px;">
+      <div class="vid-card" style="margin-top:16px;">
         <img src="media/card_benchmarks.png?v=13" alt="Glassvoice Benchmarks: 0.732 peak eSTOI, 0.501 held-out TTS, 273x faster inverse solver" style="max-height:420px;" />
       </div>
     </section>
 
     <footer class="foot">
-      <div>GLASSVOICE · 3D physical vocal tract + 3.5 MB neural motor network (trained on 56 min of speech) · MIT License</div>
+      <div><strong>Glassvoice</strong> · 3D physical vocal tract + 3.5 MB neural motor network (trained on 56 min of speech) · MIT License</div>
       <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
   <script type="module" src="head3d.js?v=2"></script>
-  <script src="playground-app.js?v=6"></script>
+  <script src="playground-app.js?v=7"></script>
 </body>
 </html>

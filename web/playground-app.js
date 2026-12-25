@@ -168,18 +168,30 @@
   }
   initHead3D();
 
-  // 3D Head Look Mode Switcher (3D Glass / Explode 83 Muscles / Cutaway)
-  $("head-view-pills").querySelectorAll(".body-pill").forEach((pill) => {
+  // 3D Head Look Mode Switcher (Glass / Explode / Cutaway) + continuous Explode slider!
+  const expSlider = $("head-explode-slider");
+  $("head-view-pills").querySelectorAll(".view-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
-      $("head-view-pills").querySelectorAll(".body-pill").forEach((b) => b.classList.toggle("active", b === pill));
-      if (head3d) head3d.setMode(pill.dataset.headMode);
+      $("head-view-pills").querySelectorAll(".view-pill").forEach((b) => b.classList.toggle("active", b === pill));
+      const mode = pill.dataset.headMode;
+      if (head3d) head3d.setMode(mode);
+      if (expSlider) expSlider.value = mode === "explode" ? 100 : 0;
     });
   });
+  if (expSlider) {
+    expSlider.addEventListener("input", () => {
+      const v = Number(expSlider.value) / 100;
+      if (head3d) head3d.setExplode(v);
+      $("head-view-pills").querySelectorAll(".view-pill").forEach((b) => {
+        b.classList.toggle("active", v > 0.15 ? b.dataset.headMode === "explode" : b.dataset.headMode === "glass");
+      });
+    });
+  }
 
   function updateEngineUI() {
     if ($("eng-wasm")) $("eng-wasm").classList.toggle("active", engineMode === "wasm");
     if ($("eng-server")) $("eng-server").classList.toggle("active", engineMode === "server");
-    $("tts-go").textContent = engineMode === "wasm" ? "▶ Speak" : "▶ Speak (GPU)";
+    $("tts-go").textContent = engineMode === "wasm" ? "Speak" : "Speak (GPU)";
   }
 
   if ($("eng-wasm")) $("eng-wasm").addEventListener("click", () => { engineMode = "wasm"; updateEngineUI(); });
@@ -199,8 +211,9 @@
       .catch(() => {});
   }
 
-  // Top Body Preset Pills
-  $("quick-body-pills").querySelectorAll(".body-pill").forEach((pill) => {
+  // Optional quick body pills (only bind if present)
+  const quickPills = $("quick-body-pills");
+  if (quickPills) quickPills.querySelectorAll(".body-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
       $("quick-body-pills").querySelectorAll(".body-pill").forEach((b) => b.classList.toggle("active", b === pill));
       const spk = pill.dataset.quickSpk;
@@ -534,7 +547,7 @@
       };
       instNode.connect(instCtx.destination);
       instRunning = true;
-      $("inst-toggle").textContent = "⏹ Stop";
+      $("inst-toggle").textContent = "Stop Audio";
       $("inst-toggle").disabled = false;
       renderInstrumentLoop();
     } catch (err) {
@@ -548,7 +561,7 @@
     cancelAnimationFrame(instRaf);
     if (instNode) { try { instNode.disconnect(); } catch (_) {} instNode = null; }
     if (instCtx) { try { instCtx.close(); } catch (_) {} instCtx = null; }
-    $("inst-toggle").textContent = "▶ Play Live";
+    $("inst-toggle").textContent = "Start Live 3D Audio";
     $("inst-cpu").textContent = "48 kHz live physics";
     if ($("hud-state")) $("hud-state").textContent = "PLAY MODE";
   }
@@ -579,7 +592,7 @@
   $("inst-toggle").addEventListener("click", () => { if (instRunning) stopInstrument(); else startInstrument(); });
   $("inst-whisper").addEventListener("click", () => {
     instWhisper = !instWhisper;
-    $("inst-whisper").textContent = instWhisper ? "Whisper: ON" : "Whisper: OFF";
+    $("inst-whisper").textContent = instWhisper ? "Whisper: On" : "Whisper: Off";
     $("inst-whisper").classList.toggle("active", instWhisper);
     applyInstrumentToWasm();
   });
