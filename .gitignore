@@ -20,5 +20,6 @@ venv/
 # Large local training datasets & scratch renders (keep committed browser weights!)
 out/
 *.f32
+!web/head3d/idle-pose.f32
 *.f64
 *.wpcm

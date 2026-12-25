@@ -147,13 +147,18 @@
       }
       if (!window.GlassHead3D) throw new Error("3D engine failed to load");
       head3d = new window.GlassHead3D(mount);
-      // Load 3D binaries & fetch initial neutral WASM pose in parallel!
-      const [, poseRes] = await Promise.all([
+      // Fetch 3D binaries + lightweight 98 KB neutral pose in parallel for instant 3D render!
+      const [, poseResp] = await Promise.all([
         head3d.loadAssets("head3d"),
-        callWorker({ cmd: "idlePose" }, [], null),
+        fetch("head3d/idle-pose.f32?v=1"),
       ]);
-      idlePoseFrame = poseRes.frame;
-      head3d.setFrame(poseRes.scan || 0, idlePoseFrame);
+      if (poseResp.ok) {
+        idlePoseFrame = new Float32Array(await poseResp.arrayBuffer());
+      } else {
+        const poseRes = await callWorker({ cmd: "idlePose" }, [], null);
+        idlePoseFrame = poseRes.frame;
+      }
+      head3d.setFrame(0, idlePoseFrame);
       head3d.setMode("glass");
       if (loading) loading.style.display = "none";
       $("engine-status").textContent = "3D Glass Head ready · 100% local WASM";
