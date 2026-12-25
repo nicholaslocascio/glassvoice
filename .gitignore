@@ -1,0 +1,24 @@
+# Rust, Node & Cloudflare build outputs
+target/
+crates/*/target/
+node_modules/
+dist/
+.wrangler/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# OS & editor clutter
+.DS_Store
+.vscode/
+.idea/
+
+# Large local training datasets & scratch renders (keep committed browser weights!)
+out/
+*.f32
+*.f64
+*.wpcm

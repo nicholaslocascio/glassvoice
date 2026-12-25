@@ -1,0 +1,14 @@
+/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/wasm-models/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/wasm-models/*.bin
+  Cache-Control: public, max-age=31536000, immutable
+
+/wasm-models/*.json
+  Cache-Control: public, max-age=604800
+
+/x-launch/*.mp4
+  Cache-Control: public, max-age=604800

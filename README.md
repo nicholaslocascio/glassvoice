@@ -1,0 +1,112 @@
+# Glassvoice
+
+**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles, driven by a 3.5M-parameter (3.5 MB) neural motor network trained on just 56 minutes of speech. Runs 100% locally in your browser via Rust + WebAssembly.**
+
+- **Live In-Browser Playground:** [glassvoice.playball.workers.dev](https://glassvoice.playball.workers.dev) (zero server, zero GPU)
+- **Model Weights & 3D Demos:** [huggingface.co/nicholaslocascio/glassvoice](https://huggingface.co/nicholaslocascio/glassvoice)
+
+> Zero neural vocoders. Zero recorded speech splicing. Every 48 kHz audio sample emerges from simulated lungs, 2-layer vocal folds, 83 anatomical muscles, laryngeal fascia, and a 32-station 3D MRI vocal tract with circular lip radiation.
+
+Inspired by [Jameson Hodge's Chimera](https://github.com/jamesondh/chimera-vocal-synth), Glassvoice extends the idea from a simpler 2D acoustic model to a full 3D anatomically accurate vocal tract with muscle-driven control, full-band 48 kHz acoustics, open-glottis physical whisper, real-time lip/tongue trills, voice cracking, and a compact neural motor controller.
+
+![Speech Quality vs. Model Size](web/media/card_pareto_frontier.png)
+
+---
+
+## Why 3.5 MB + 56 Minutes of Speech Works
+
+Conventional neural TTS models use **80M to 1.6B parameters** (`160 MB to 3 GB`) and **hundreds to 100,000+ hours** of training audio (for example, Kokoro-82M trains on hundreds of hours and F5-TTS trains on ~100k hours) to learn waveforms and acoustics from scratch.
+
+Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal resonance, and circular lip radiation, Glassvoice's neural controller only predicts **26 biomechanical muscle trajectories at 100 Hz** instead of 48,000 audio samples per second (**480x lower output rate**). That strong physical prior lets a `3.5M`-parameter motor network learn 4 American voices plus open-glottis whisper from just **1,199 clips (56.0 minutes / 0.93 hours)** of speech:
+
+| Component | Parameters | Browser `int8` Size (in Git) | FP32 Size (Hugging Face) | Correlation vs. FP32 |
+|---|---:|---:|---:|---:|
+| **American TTS Motor Network** (`v14_american_int8.bin`) | 3.15M | **3.2 MB** | 12.0 MB | `0.999975` |
+| **American Duration Network** (`v14_duration_int8.bin`) | 281K | **282 KB** | 1.0 MB | `0.999997` |
+| **FastSolver Inverse Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.0 MB | `0.999983` |
+| **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **80 KB** | - | Exact SIMD |
+| **3D Physical Vocal-Tract Engine** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
+| **American Lexicon** (`cmudict-us.json`) | 125,924 words | **3.7 MB** | - | Stress-aware |
+
+All browser `int8` weights and WebAssembly binaries are committed directly under [`web/`](./web/) so anyone can clone and run locally with zero setup. Full FP32 PyTorch checkpoints and high-bitrate 1080p 60fps demos are hosted on [Hugging Face](https://huggingface.co/nicholaslocascio/glassvoice).
+
+---
+
+## Quick Start: Run Locally in Your Browser
+
+```bash
+git clone https://github.com/nicholaslocascio/glassvoice.git
+cd glassvoice/web
+python3 -m http.server 8000
+# Open http://localhost:8000 in Chrome, Safari, or Firefox
+```
+
+Inside the Playground you can:
+1. **Speak Any Text:** Type any English sentence, choose American speakers (`Jerry`, `Talia`, `Thomas`, `Elisabeth`) or **Pure Physical Whisper**, and adjust vocal fold length (mm), vocal tract scale (%), pitch, and speed while watching the simulated tongue, soft palate, vocal folds, and frontal lips animate live.
+2. **Play Live Tract:** Stream real-time 48 kHz 3D vocal-tract physics in Web Audio using a 2D vowel pad (`/i/`, `/u/`, `/æ/`, `/ɑ/`), piano keys, circular lip-pucker slider, nasality (velum), and whisper mode.
+3. **Morph Your Voice:** Record your microphone, upload an audio file, or load a 48 kHz sample clip. FastSolver recovers your 100 Hz muscle commands locally in WebAssembly and replays your voice through a **Giant Bass (+5 mm)**, **Bright Soprano (-3.5 mm)**, or **Pure Physical Whisper** body.
+4. **3D Demos & Benchmarks:** Watch 1080p 60fps 3D Glass Head demos including holiday singing duets (*Baby, It's Cold Outside* and *Last Christmas* with 3D vocal-tract beatboxing), exploded 83-muscle Alpine yodeling and trills, lungs-to-glottis voice cracking, and quality-vs-parameter benchmarks.
+
+---
+
+## Verified Benchmarks
+
+![Glassvoice Benchmarks](web/media/card_benchmarks.png)
+
+- **Native 48 kHz Speech Physics Ceiling:** `0.148 -> 0.732 eSTOI` peak (`0.569` mean across 6/6 Meta Expresso & EARS studio clips, zero audio leakage).
+- **3D Singing Duet Physics (*Baby, It's Cold Outside*):** `0.636` mean eSTOI (`0.730` peak, `7.8-17.3` cents median pitch error) with natural breath-faded note overlaps.
+- **Zero-Leakage Neural TTS Generalization:** `0.144 -> 0.501 val32` (`120/120` held-out wins), with American TTS trained on just **56.0 minutes** (`1,199` clips) of speech.
+- **FastSolver Inverse Speedup:** `453.2 s -> 1.66 s` (**273x faster**) via 2.71M-param Conformer + differentiable surrogate.
+- **Physics Unit & Integration Tests:** All `90/90` Rust biomechanics tests passing.
+
+---
+
+## Building & Testing from Source (Rust + WASM)
+
+```bash
+# Run the full 3D biomechanics physics test suite
+cargo test -p chimera-biomechanics
+
+# Rebuild the 80 KB zero-dependency SIMD neural WASM engine
+cd crates/neural-wasm
+RUSTFLAGS="-C target-feature=+simd128" cargo build --release --target wasm32-unknown-unknown
+```
+
+---
+
+## Repository Layout
+
+```text
+glassvoice/
+├── crates/
+│   ├── biomechanics/        # Moving 3D physical vocal tract, 2-layer vocal folds, GlottalChink whisper, lip/tongue trills
+│   ├── neural-wasm/         # Zero-dependency Rust SIMD128 int8 inference engine (80 KB .wasm)
+│   ├── chimera/             # Core upstream acoustic & phonetic engine (Jameson Hodge)
+│   ├── chimera-wasm/        # WebAssembly bindings for live AudioWorklet & spatial solver
+│   ├── chimera-cli/         # Native CLI
+│   └── chimera-plugin/      # CLAP/VST3/AU plugin target
+├── python/                  # PyTorch training, FastSolver, American G2P, and CHNN int8 WASM exporter
+├── web/                     # 100% static browser Playground + committed int8 weights, WASM binaries & demos
+│   ├── index.html
+│   ├── playground-app.js
+│   ├── playground-worker.js
+│   ├── live-sim.wasm
+│   ├── wasm-models/         # Committed int8 weights (~6.2 MB total) + CMUdict
+│   ├── samples/             # 48 kHz studio demo clips for instant in-browser voice morphing
+│   ├── media/               # Speech Quality vs. Model Size & Benchmarks charts
+│   └── x-launch/            # 3D Glass Head singing, exploded-anatomy & vocal-trick videos
+├── wrangler.jsonc           # Static deployment config for Cloudflare Workers
+└── .github/workflows/pages.yml
+```
+
+---
+
+## Honest Tradeoffs & Headroom
+
+Glassvoice is still undertrained relative to its own physics ceiling (`0.501` neural TTS vs. `0.732` 3D simulator ceiling) and does not beat 100M-1.6B parameter black-box neural TTS models on raw MOS naturalness yet. Rapid stop bursts and fast coarticulation remain harder when every acoustic wave must obey 3D fluid dynamics, and the American neural controller was trained on under 1 hour of fast pseudo-labeled speech. In exchange, Glassvoice sits on the ultra-compact physical-control frontier: **3.5 MB** motor weights, **56 minutes** of training data, zero audio leakage, direct anatomical editing (vocal fold length, tract scale, open-glottis whisper, trills, yodels, voice cracks, beatboxing), and instant client-side execution in any browser.
+
+---
+
+## License & Attribution
+
+MIT License (see [`LICENSE`](./LICENSE)). Built with gratitude upon [Jameson Hodge's Chimera](https://github.com/jamesondh/chimera-vocal-synth).
