@@ -1,6 +1,6 @@
 # Glassvoice
 
-**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles, driven by a 3.5M-parameter (3.5 MB) neural motor network trained on 7.3 hours of 48 kHz speech with Flow-Matching distillation and direct real-simulator GRPO reinforcement learning. Runs 100% locally in your browser via Rust + WebAssembly.**
+**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles, driven by a 3.5M-parameter (3.3 MB) neural motor network — plus an optional 9.9 MB HD DIVA cascade — trained on 22.9 hours of multi-speaker 48 kHz speech with direct real-simulator GRPO reinforcement learning. Runs 100% locally in your browser via Rust + WebAssembly.**
 
 - **Live In-Browser Playground:** [glassvoice.pages.dev](https://glassvoice.pages.dev) (zero server, zero GPU)
 - **Model Weights & 3D Demos:** [huggingface.co/nicholaslocascio/glassvoice](https://huggingface.co/nicholaslocascio/glassvoice)
@@ -15,16 +15,16 @@ Inspired by [Jameson Hodge's Chimera](https://github.com/jamesondh/chimera-vocal
 
 ---
 
-## Why 3.5 MB + 7.3 Hours of Speech Works
+## Why 3.3 MB + 22.9 Hours of Speech Works
 
 Conventional neural TTS models use **80M to 1.6B parameters** (`160 MB to 3 GB`) and **hundreds to 100,000+ hours** of training audio (for example, Kokoro-82M trains on hundreds of hours and F5-TTS trains on ~100k hours) to learn waveforms and acoustics from scratch.
 
-Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal resonance, and circular lip radiation, Glassvoice's neural controller only predicts **26 biomechanical muscle trajectories at 100 Hz** instead of 48,000 audio samples per second (**480x lower output rate**). That strong physical prior lets a `3.5M`-parameter motor network learn 4 American voices plus expressive styles and open-glottis whisper from just **7.27 hours (8,595 clips)** of 48 kHz Meta Expresso speech — trained with a **14.3M differentiable physics surrogate**, **Conditional Rectified Flow (Diffusion) distillation**, and **direct real-simulator GRPO RL** (11,520 real 48 kHz Rust 3D simulations):
+Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal resonance, and circular lip radiation, Glassvoice's neural controller only predicts **26 biomechanical muscle trajectories at 100 Hz** instead of 48,000 audio samples per second (**480x lower output rate**). That strong physical prior lets a `3.5M`-parameter motor network (and `9.9M` HD DIVA cascade) learn expressive American speech and open-glottis whisper from **22.9 hours (`25,806` clips across ~250 speakers from LibriTTS-R + Meta Expresso)** — trained with a **14.3M differentiable physics surrogate**, **0-step `FastInverseV3` auto-labeling**, and **direct real-simulator GRPO RL** (`10,240+` real 48 kHz Rust 3D simulations):
 
 | Component | Parameters | Browser `int8` Size (in Git) | FP32 Size (Hugging Face) | Correlation vs. FP32 |
 |---|---:|---:|---:|---:|
-| **American TTS Motor Network v16-GRPO** (`v14_american_int8.bin`) | 3.22M | **3.2 MB** | 12.0 MB | `0.999987` |
-| **HD DIVA Acoustic Conformer v16** (`diva_hd_int8.bin`, optional HD toggle) | 7.19M | **7.3 MB** | 28.8 MB | `0.999930` (end-to-end) |
+| **American TTS Motor Network v17-GRPO** (`v14_american_int8.bin`) | 3.22M | **3.3 MB** | 12.0 MB | `0.999955` |
+| **HD DIVA Acoustic Conformer v17-GRPO** (`diva_hd_int8.bin`, optional HD toggle) | 7.19M | **7.3 MB** | 27.5 MB | `0.999817` (end-to-end) |
 | **American Duration Network v15** (`v14_duration_int8.bin`) | 272K | **282 KB** | 1.0 MB | `0.999990` |
 | **FastInverseV3 Browser Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.0 MB | `0.999977` |
 | **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **82 KB** | - | Exact SIMD |
@@ -59,8 +59,8 @@ Inside the Playground you can:
 - **0-Step Browser Voice Copy (`FastInverseV3_Browser`, 2.71M / 2.7 MB):** **`0.7064 eSTOI / 0.8109 STOI / 2.97 dB MR-STFT / 22.2% Whisper WER`** on frozen `am_val32` in a single 10 ms forward pass (beating 80-step GPU TTO's `0.6767 eSTOI`!).
 - **Pure American Zero-Reference TTS Breakthrough (frozen `am_val32`, 100% real 48 kHz Rust 3D physics):**
   - Old v14b (56-min): `0.1788 eSTOI / 0.3708 STOI / 104.9% Aligned WER / 110.7% Pure TTS WER`
-  - **New `MotorV16-256 + GRPO RL` (3.22M browser WASM drop-in):** **`0.3516 eSTOI (+97%) / 0.5423 STOI / 38.3% Aligned WER (-66.6 pts) / 42.1% Pure TTS WER (-68.6 pts)`**
-  - **New `DIVA_ConfV16_384 + FastInverseV3` (7.2M + 2.7M FP32 on Hugging Face):** **`0.3592 eSTOI (+101%) / 0.5546 STOI / 37.4% Aligned WER (29.9% non-whisper WER / 15.3% CER) / 35.1% Pure TTS WER (-75.6 pts)`**
+  - **New `MotorV17-256 + GRPO RL` (3.22M / 3.3 MB browser drop-in):** **`0.3310 eSTOI / 0.5277 STOI / 40.8% Aligned WER / 36.2% Pure TTS WER (22.4% CER, -74.5 pts)`**
+  - **New `DIVA_ConfV17_384 + GRPO RL` (7.2M + 2.7M HD DIVA in-browser toggle):** **`0.3566 eSTOI / 0.5529 STOI / 36.5% Aligned WER (29.6% non-whisper WER / 14.9% CER) / 31.8% Pure TTS WER (18.2% CER, -78.9 pts!)`**
 - **Native 48 kHz Speech Physics Ceiling:** `0.148 -> 0.732 eSTOI` peak (`0.698` mean across 2,531 default Expresso clips).
 - **3D Singing Duet Physics (*Baby, It's Cold Outside*):** `0.636` mean eSTOI (`0.730` peak, `7.8-17.3` cents median pitch error) with natural breath-faded note overlaps.
 - **Physics Unit & Integration Tests:** All `90/90` Rust biomechanics tests passing.

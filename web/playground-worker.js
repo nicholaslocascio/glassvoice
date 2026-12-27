@@ -588,7 +588,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=16", "Pure American v16-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=17", "Pure American v17-GRPO Motor NN (3.31 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -606,7 +606,7 @@ async function ensureDivaModels() {
   await ensureTTSModels();
   await ensureInverseModel();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=16", "HD DIVA Acoustic Conformer (7.33 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=17", "HD DIVA v17-GRPO Acoustic Conformer (7.33 MB)", nnWasm.load_diva);
     divaLoaded = true;
   }
 }
