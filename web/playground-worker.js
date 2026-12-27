@@ -238,7 +238,7 @@ function encodeAmerican100Hz(phones, stress, ws, we, ds, spkIdx, preset, styleId
   const av = anatVec(preset);
 
   for (let i = 0; i < T10; i++) {
-    const t = i * 0.01 + 0.005 - padFrames * 0.01 + 0.036;
+    const t = i * 0.01 + 0.005 - padFrames * 0.01;
     const inSp = t >= 0.0 && t < totalS;
     let curId = 0, prevId = 0, nextId = 0, st = 3;
     let phase = 0, tSince = 1, tUntil = 1, ldur = 0, wsv = 0, wev = 0, uv = 0, obs = 0, actF = 0;
@@ -317,6 +317,8 @@ const sigmoid = (x) => 1.0 / (1.0 + Math.exp(-x));
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 
 function decodeController(raw, T, allowVel, isSil) {
+  // Clean v16 biomechanical decoder: NO destructive mid-sentence sil clamping!
+  // Preserves coarticulation & word-initial stops/fricatives across inter-word pauses.
   const ctrl = new Float32Array(T * NCTRL);
   const scans = new Int32Array(T);
   const modes = new Float32Array(T * NMODES);
@@ -325,23 +327,16 @@ function decodeController(raw, T, allowVel, isSil) {
   for (let t = 0; t < T; t++) {
     const rb = t * CTRL_DIM;
     const cb = t * NCTRL;
-    const sil = isSil[t] > 0.5;
     for (let k = 0; k < NCTRL; k++) {
       ctrl[cb + k] = sigmoid(raw[rb + k]) * BIOMECH_SPAN[k] + BIOMECH_LO[k];
     }
-    ctrl[cb + 10] *= allowVel[t];
-    if (sil) {
-      for (let k = 0; k < 15; k++) ctrl[cb + k] = 0.0;
-      ctrl[cb + 10] = 0.0; ctrl[cb + 17] = 85.0; ctrl[cb + 18] = 92.0; ctrl[cb + 19] = 0.0; ctrl[cb + 20] = 0.0;
-      ctrl[cb + 21] = 0.0; ctrl[cb + 22] = 0.0; ctrl[cb + 23] = 0.0; ctrl[cb + 24] = 4.0; ctrl[cb + 25] = 0.0;
-    }
     const mb = t * NMODES;
     for (let k = 0; k < NMODES; k++) {
-      modes[mb + k] = sil ? 0.0 : Math.tanh(raw[rb + NCTRL + 22 + k]) * 80.0;
+      modes[mb + k] = Math.tanh(raw[rb + NCTRL + 22 + k]) * 80.0;
     }
     const db = t * NDCT;
     for (let k = 0; k < NDCT; k++) {
-      dct[db + k] = sil ? 0.0 : Math.tanh(raw[rb + NCTRL + 22 + NMODES + k]) * 0.60;
+      dct[db + k] = Math.tanh(raw[rb + NCTRL + 22 + NMODES + k]) * 0.60;
     }
   }
 
@@ -351,7 +346,7 @@ function decodeController(raw, T, allowVel, isSil) {
     for (let s = 0; s < 22; s++) {
       let v = raw[t * CTRL_DIM + NCTRL + s];
       if (t > 0 && t < T - 1) {
-        v = 0.25 * raw[(t - 1) * CTRL_DIM + NCTRL + s] + 0.50 * v + 0.25 * raw[(t + 1) * CTRL_DIM + NCTRL + s];
+        v = 0.20 * raw[(t - 1) * CTRL_DIM + NCTRL + s] + 0.60 * v + 0.20 * raw[(t + 1) * CTRL_DIM + NCTRL + s];
       }
       if (v > bestV) { bestV = v; bestS = s; }
     }
@@ -363,22 +358,18 @@ function decodeController(raw, T, allowVel, isSil) {
     const dctCopy = new Float32Array(dct);
     for (let t = 1; t < T - 1; t++) {
       for (let k = 0; k < NDCT; k++) {
-        dct[t * NDCT + k] = 0.20 * dctCopy[(t - 1) * NDCT + k] + 0.60 * dctCopy[t * NDCT + k] + 0.20 * dctCopy[(t + 1) * NDCT + k];
+        dct[t * NDCT + k] = 0.15 * dctCopy[(t - 1) * NDCT + k] + 0.70 * dctCopy[t * NDCT + k] + 0.15 * dctCopy[(t + 1) * NDCT + k];
       }
     }
   }
 
-  // Hold nearest speech scan across leading/trailing silence
-  let last = T - 1;
-  const nxt = new Int32Array(T);
-  for (let t = T - 1; t >= 0; t--) {
-    if (isSil[t] <= 0.5) last = t;
-    nxt[t] = last;
-  }
-  let prev = 0;
-  for (let t = 0; t < T; t++) {
-    if (isSil[t] <= 0.5) prev = t;
-    else scans[t] = isSil[nxt[t]] <= 0.5 ? scans[nxt[t]] : scans[prev];
+  // Soft outer silence-pad lung-support fade (only extreme 12-frame outer pads)
+  const padFade = 12;
+  if (T > 2 * padFade) {
+    for (let t = 0; t < padFade; t++) {
+      ctrl[t * NCTRL + 20] *= t / (padFade - 1);
+      ctrl[(T - 1 - t) * NCTRL + 20] *= t / (padFade - 1);
+    }
   }
   return { ctrl, scans, modes, dct };
 }
@@ -796,12 +787,10 @@ self.onmessage = async (ev) => {
       const logDur = new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nDur);
       const ds = new Float64Array(phones.length);
       for (let k = 0; k < phones.length; k++) {
-        let d = Math.exp(logDur[k]) * (1.15 / rate);
-        const ph = phones[k], st = stress[k];
-        if (ph === "sil") d = clamp(d, 0.13 / rate, 0.25 / rate);
-        else if (VOWELS.has(ph)) d = clamp(d, (st === 1 ? 0.080 : 0.042) / rate, 0.32 / rate);
-        else if (SIBILANTS.has(ph)) d = clamp(d, 0.070 / rate, 0.19 / rate);
-        else d = clamp(d, 0.042 / rate, 0.15 / rate);
+        let d = Math.exp(logDur[k]) / rate;
+        const ph = phones[k];
+        if (ph === "sil") d = clamp(d, 0.08 / rate, 0.28 / rate);
+        else d = clamp(d, 0.024 / rate, 0.50 / rate);
         ds[k] = d;
       }
 
