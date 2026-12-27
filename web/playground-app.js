@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=3");
+      worker = new Worker("playground-worker.js?v=16");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {

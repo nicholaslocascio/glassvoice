@@ -583,11 +583,11 @@ async function ensureTTSModels() {
     cmuLex = await r.json();
   }
   if (!durLoaded) {
-    await loadModelIntoNN("wasm-models/v14_duration_int8.bin?v=1", "American Duration NN (282 KB)", nnWasm.load_duration);
+    await loadModelIntoNN("wasm-models/v14_duration_int8.bin?v=16", "American Duration v15 NN (282 KB)", nnWasm.load_duration);
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=1", "Pure American v14.5 Motor NN (3.16 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=16", "Pure American v16-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -596,7 +596,7 @@ async function ensureInverseModel() {
   await ensureSim();
   await ensureNNCore();
   if (!invLoaded) {
-    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=1", "FastSolver Inverse Conformer (2.66 MB)", nnWasm.load_inverse);
+    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=16", "FastInverseV3 Conformer (2.66 MB)", nnWasm.load_inverse);
     invLoaded = true;
   }
 }
