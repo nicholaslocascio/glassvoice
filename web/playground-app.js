@@ -629,9 +629,14 @@
       for (let k = 0; k < 12; k++) instWasm.render(480);
 
       const blockSize = 1024;
+      const sampleRate = instCtx.sampleRate;
       instNode = instCtx.createScriptProcessor(blockSize, 0, 1);
       instNode.onaudioprocess = (ev) => {
         const out = ev.outputBuffer.getChannelData(0);
+        if (!instRunning || !instCtx || !instWasm) {
+          out.fill(0);
+          return;
+        }
         const t0 = performance.now();
         applyInstrumentToWasm();
         const ptr = instWasm.render(blockSize);
@@ -643,8 +648,8 @@
           if (i < 512) instLastWave[i] = v;
         }
         const dt = performance.now() - t0;
-        const budget = (blockSize / instCtx.sampleRate) * 1000;
-        if (Math.random() < 0.25) {
+        const budget = (blockSize / sampleRate) * 1000;
+        if (Math.random() < 0.25 && instRunning) {
           $("inst-cpu").textContent = `LIVE 48 kHz · ${dt.toFixed(1)} ms / ${budget.toFixed(1)} ms (${Math.round((dt / budget) * 100)}% CPU)`;
         }
       };
@@ -661,8 +666,12 @@
 
   function stopInstrument() {
     instRunning = false;
+    activeTrick = null;
+    if ($("inst-tricks")) {
+      $("inst-tricks").querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+    }
     cancelAnimationFrame(instRaf);
-    if (instNode) { try { instNode.disconnect(); } catch (_) {} instNode = null; }
+    if (instNode) { try { instNode.onaudioprocess = null; instNode.disconnect(); } catch (_) {} instNode = null; }
     if (instCtx) { try { instCtx.close(); } catch (_) {} instCtx = null; }
     $("inst-toggle").textContent = "Start Live 3D Audio";
     $("inst-cpu").textContent = "48 kHz live physics";
