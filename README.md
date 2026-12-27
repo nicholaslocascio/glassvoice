@@ -9,6 +9,8 @@
 
 Inspired by [Jameson Hodge's Chimera](https://github.com/jamesondh/chimera-vocal-synth), Glassvoice extends the idea from a simpler 2D acoustic model to a full 3D anatomically accurate vocal tract with muscle-driven control, full-band 48 kHz acoustics, open-glottis physical whisper, real-time lip/tongue trills, voice cracking, and a compact neural motor controller.
 
+![Glassvoice 3D Glass Head & 83-Muscle Singing / Speech Preview](web/media/hero_preview.gif)
+
 ![Speech Quality vs. Model Size](web/media/card_pareto_frontier.png)
 
 ---
@@ -22,9 +24,10 @@ Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal
 | Component | Parameters | Browser `int8` Size (in Git) | FP32 Size (Hugging Face) | Correlation vs. FP32 |
 |---|---:|---:|---:|---:|
 | **American TTS Motor Network v16-GRPO** (`v14_american_int8.bin`) | 3.22M | **3.2 MB** | 12.0 MB | `0.999987` |
+| **HD DIVA Acoustic Conformer v16** (`diva_hd_int8.bin`, optional HD toggle) | 7.19M | **7.3 MB** | 28.8 MB | `0.999930` (end-to-end) |
 | **American Duration Network v15** (`v14_duration_int8.bin`) | 272K | **282 KB** | 1.0 MB | `0.999990` |
 | **FastInverseV3 Browser Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.0 MB | `0.999977` |
-| **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **80 KB** | - | Exact SIMD |
+| **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **82 KB** | - | Exact SIMD |
 | **3D Physical Vocal-Tract Engine** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
 | **American Lexicon** (`cmudict-us.json`) | 125,924 words | **3.7 MB** | - | Stress-aware |
 
@@ -42,8 +45,8 @@ python3 -m http.server 8000
 ```
 
 Inside the Playground you can:
-1. **Speak Any Text:** Type any English sentence, choose American speakers (`Jerry`, `Talia`, `Thomas`, `Elisabeth`) or **Pure Physical Whisper**, and adjust vocal fold length (mm), vocal tract scale (%), pitch, and speed while watching the simulated tongue, soft palate, vocal folds, and frontal lips animate live.
-2. **Play Live Tract:** Stream real-time 48 kHz 3D vocal-tract physics in Web Audio using a 2D vowel pad (`/i/`, `/u/`, `/æ/`, `/ɑ/`), piano keys, circular lip-pucker slider, nasality (velum), and whisper mode.
+1. **Speak Any Text (`Fast 3.2 MB` or `HD DIVA`):** Type any English sentence, toggle between the instant `3.2 MB` v16-GRPO direct motor network and the `9.9 MB` **HD DIVA** Acoustic+Inverse cascade (`29.9%` non-whisper WER), choose American speakers (`Jerry`, `Talia`, `Thomas`, `Elisabeth`) or **Pure Physical Whisper**, and adjust vocal fold length (mm), vocal tract scale (%), pitch, and speed while watching the 3D Glass Head & 83 muscles animate live.
+2. **Play Live Tract + Vocal Tricks:** Stream real-time 48 kHz 3D vocal-tract physics in Web Audio using a 2D vowel pad (`/i/`, `/u/`, `/æ/`, `/ɑ/`), piano keys, one-click **Vocal Tricks** (`Big Yawn`, `Alpine Yodel`, `Voice Crack`, `Lip Trill`), circular lip-pucker slider, nasality (velum), and whisper mode.
 3. **Morph Your Voice:** Record your microphone, upload an audio file, or load a 48 kHz sample clip. FastSolver recovers your 100 Hz muscle commands locally in WebAssembly and replays your voice through a **Giant Bass (+5 mm)**, **Bright Soprano (-3.5 mm)**, or **Pure Physical Whisper** body.
 4. **3D Demos & Benchmarks:** Watch 1080p 60fps 3D Glass Head demos including holiday singing duets (*Baby, It's Cold Outside* and *Last Christmas* with 3D vocal-tract beatboxing), exploded 83-muscle Alpine yodeling and trills, lungs-to-glottis voice cracking, and quality-vs-parameter benchmarks.
 

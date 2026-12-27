@@ -532,6 +532,7 @@ let simModeIdxs = null;
 let nnWasm = null;
 let durLoaded = false;
 let motorLoaded = false;
+let divaLoaded = false;
 let invLoaded = false;
 let cmuLex = null;
 
@@ -559,7 +560,7 @@ async function ensureSim() {
 
 async function ensureNNCore() {
   if (nnWasm) return;
-  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=1", "SIMD neural WASM engine");
+  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=2", "SIMD neural WASM engine");
   const inst = await WebAssembly.instantiate(bytes, {});
   nnWasm = inst.instance.exports;
 }
@@ -598,6 +599,15 @@ async function ensureInverseModel() {
   if (!invLoaded) {
     await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=16", "FastInverseV3 Conformer (2.66 MB)", nnWasm.load_inverse);
     invLoaded = true;
+  }
+}
+
+async function ensureDivaModels() {
+  await ensureTTSModels();
+  await ensureInverseModel();
+  if (!divaLoaded) {
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=16", "HD DIVA Acoustic Conformer (7.33 MB)", nnWasm.load_diva);
+    divaLoaded = true;
   }
 }
 
@@ -757,7 +767,9 @@ self.onmessage = async (ev) => {
 
     if (msg.cmd === "tts") {
       const tAll = performance.now();
-      await ensureTTSModels();
+      const quality = msg.quality === "hd" ? "hd" : "fast";
+      if (quality === "hd") await ensureDivaModels();
+      else await ensureTTSModels();
       const text = String(msg.text || "").trim();
       if (!text) throw new Error("Please enter some English text.");
 
@@ -776,7 +788,13 @@ self.onmessage = async (ev) => {
       // physics drives whisper turbulence cleanly without double-boosting jet controls into a whistle!
       const styleIdx = whisperMode ? 0 : (AM_STYLE2ID[style] ?? 0);
 
-      postMessage({ type: "progress", pct: 5, stage: "Running American Duration + Motor NN (WASM SIMD)…" });
+      postMessage({
+        type: "progress",
+        pct: 5,
+        stage: quality === "hd"
+          ? "Running HD DIVA (Acoustic + FastInverseV3, WASM SIMD)…"
+          : "Running American Duration + Motor NN (WASM SIMD)…",
+      });
       const tNN = performance.now();
 
       // 1. Duration NN
@@ -794,11 +812,11 @@ self.onmessage = async (ev) => {
         ds[k] = d;
       }
 
-      // 2. Motor NN (100 Hz)
+      // 2. Motor NN or HD DIVA Cascade (100 Hz)
       const { X, T10, allowVel, isSil } = encodeAmerican100Hz(phones, stress, ws, we, ds, spkIdx, spkInfo.preset, styleIdx);
       const xmPtr = nnWasm.alloc_input(X.length);
       new Float32Array(nnWasm.memory.buffer, xmPtr, X.length).set(X);
-      const nOut = nnWasm.run_motor(T10);
+      const nOut = quality === "hd" ? nnWasm.run_diva(T10) : nnWasm.run_motor(T10);
       const rawMotor = new Float32Array(new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nOut));
       const nnMs = performance.now() - tNN;
 
@@ -814,6 +832,7 @@ self.onmessage = async (ev) => {
           type: "result",
           id,
           cmd: "tts",
+          quality,
           wavBuf: sim.wavBuf,
           durationS: sim.durationS,
           nnMs: Math.round(nnMs * 10) / 10,

@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=16");
+      worker = new Worker("playground-worker.js?v=17");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -283,6 +283,17 @@
     if (e.key === "Enter") { e.preventDefault(); runTTS(); }
   });
 
+  let ttsQuality = "fast";
+  const qualityPills = $("tts-quality-pills");
+  if (qualityPills) {
+    qualityPills.querySelectorAll(".view-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        ttsQuality = pill.dataset.quality === "hd" ? "hd" : "fast";
+        qualityPills.querySelectorAll(".view-pill").forEach((b) => b.classList.toggle("active", b === pill));
+      });
+    });
+  }
+
   $("tts-chips").querySelectorAll(".chip").forEach((ch) => {
     ch.addEventListener("click", () => {
       $("tts-text").value = ch.dataset.text;
@@ -339,6 +350,7 @@
         text: $("tts-text").value.trim(),
         speaker: $("tts-speaker").value,
         style: $("tts-style").value,
+        quality: ttsQuality,
         rate: Number($("tts-rate").value),
         foldDelta: Number($("tts-fold").value),
         tractDelta: Number($("tts-tract").value),
@@ -365,8 +377,9 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
+        const qTag = res.quality === "hd" ? "HD DIVA" : "Fast 3.2 MB";
         $("tts-meta-txt").textContent =
-          `${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
+          `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;
         $("tts-vis-label").textContent = res.whisperMode ? "Pure Whisper ▾" : `Fold ${res.preset[0]}mm · Tract ${res.preset[2]}% ▾`;
         $("tts-res").classList.add("show");
@@ -418,6 +431,7 @@
   let instCtrl = new Float32Array(NCTRL);
   let instRaf = null;
   let instFrameCount = 0;
+  let activeTrick = null; // { name, t0, durMs, saved }
 
   const V12_INST_BASE = {
     Scan: 0, TongueDrive: 0, JawDrive: 0, MouthDrive: 0, PalateDrive: 0,
@@ -464,6 +478,7 @@
     instCtrl[0] = tx; instCtrl[1] = ty; instCtrl[2] = tipX; instCtrl[3] = tipY;
     instCtrl[4] = rootX; instCtrl[6] = jaw; instCtrl[7] = lipGap;
     instCtrl[8] = lipRound; instCtrl[9] = protrude; instCtrl[10] = velum;
+    instCtrl[13] = 0; // Larynx
     instCtrl[15] = ct; instCtrl[16] = 42;
     instCtrl[17] = instWhisper ? 5 : 92;
     instCtrl[18] = instWhisper ? 5 : 96;
@@ -473,7 +488,94 @@
     instCtrl[22] = instWhisper ? 115 : 14;
     instCtrl[23] = 16; instCtrl[24] = 4;
 
-    return { stiff, foldMm, tractPct, f0, lipRound };
+    let stiffOut = stiff;
+    let f0Out = f0;
+    let lipRoundOut = lipRound;
+    let extraChink = 0;
+
+    if (activeTrick) {
+      const elapsed = performance.now() - activeTrick.t0;
+      const u = Math.min(1, Math.max(0, elapsed / activeTrick.durMs));
+      const tr = activeTrick.name;
+      if (tr === "yawn") {
+        // Deep biomechanical yawn: wide jaw drop, lowered larynx, soft breathy sigh
+        const bell = Math.sin(Math.PI * Math.pow(u, 0.82));
+        instCtrl[0] = -6.0 * bell;
+        instCtrl[1] = -9.5 * bell;
+        instCtrl[4] = -7.0 * bell;
+        instCtrl[6] = 3.0 + 15.5 * bell;   // deep jaw opening
+        instCtrl[7] = 4.0 + 11.0 * bell;   // wide lip opening
+        instCtrl[8] = -8.0 * bell;
+        instCtrl[10] = 28.0 * bell;        // relaxed soft palate
+        instCtrl[13] = -9.0 * bell;        // deep larynx drop
+        f0Out = 185 - 88 * u;
+        const rY = Math.max(0.45, Math.min(3.5, f0Out / baseF0));
+        stiffOut = Math.max(48, Math.min(165, 76 * Math.pow(rY, 1.45)));
+        instCtrl[15] = Math.max(5, Math.min(100, 24 + 38 * Math.log2(rY)));
+        instCtrl[20] = 2.5 + 5.8 * Math.sin(Math.PI * Math.min(1, u * 1.08));
+        instCtrl[22] = 18 + 68 * bell;
+        extraChink = 18 * bell;
+        lipRoundOut = instCtrl[8];
+      } else if (tr === "yodel") {
+        // Rapid Alpine chest <-> falsetto register jumps
+        const segs = [
+          { hz: 162, x: 0.78, y: 0.80, falsetto: 0 },
+          { hz: 342, x: 0.22, y: 0.18, falsetto: 1 },
+          { hz: 168, x: 0.78, y: 0.78, falsetto: 0 },
+          { hz: 378, x: 0.75, y: 0.16, falsetto: 1 },
+          { hz: 185, x: 0.78, y: 0.80, falsetto: 0 },
+          { hz: 335, x: 0.24, y: 0.20, falsetto: 1 },
+        ];
+        const si = Math.min(segs.length - 1, Math.floor(u * segs.length));
+        const sg = segs[si];
+        instPuckX = sg.x; instPuckY = sg.y;
+        f0Out = sg.hz;
+        const rY = Math.max(0.45, Math.min(3.5, f0Out / baseF0));
+        stiffOut = Math.max(52, Math.min(172, (sg.falsetto ? 88 : 76) * Math.pow(rY, 1.42)));
+        instCtrl[15] = sg.falsetto ? 86 : 32;
+        instCtrl[16] = sg.falsetto ? 16 : 56;
+        instCtrl[13] = sg.falsetto ? 4.5 : -2.5;
+        instCtrl[20] = sg.falsetto ? 7.6 : 9.4;
+        extraChink = sg.falsetto ? 9 : 0;
+      } else if (tr === "crack") {
+        // Rising chest strain -> abrupt glottal break into 295 Hz airy falsetto
+        const broken = u > 0.50 && u < 0.84;
+        f0Out = broken ? (292 + 18 * Math.sin((u - 0.50) * 18)) : (152 + 54 * Math.min(u, 0.50) * 2.0);
+        if (u >= 0.84) f0Out = 172 - 22 * ((u - 0.84) / 0.16);
+        const rC = Math.max(0.45, Math.min(3.5, f0Out / baseF0));
+        stiffOut = Math.max(52, Math.min(172, (broken ? 92 : 78) * Math.pow(rC, 1.45)));
+        instCtrl[15] = broken ? 90 : (28 + 52 * Math.min(u, 0.50) * 2.0);
+        instCtrl[16] = broken ? 14 : 62;
+        instCtrl[20] = broken ? 7.2 : (7.0 + 4.2 * Math.min(u, 0.50) * 2.0);
+        instCtrl[22] = broken ? 58 : 16;
+        extraChink = broken ? 14 : 0;
+      } else if (tr === "trill") {
+        // Circular O-ring lip trill at ~24 Hz with melodic fifth sweep
+        const env = Math.sin(Math.PI * u);
+        const osc = Math.sin(2 * Math.PI * 24 * (elapsed / 1000));
+        f0Out = 135 + 75 * env;
+        const rT = Math.max(0.45, Math.min(3.5, f0Out / baseF0));
+        stiffOut = Math.max(50, Math.min(165, 78 * Math.pow(rT, 1.45)));
+        instCtrl[15] = Math.max(5, Math.min(100, 26 + 38 * Math.log2(rT)));
+        instCtrl[6] = 2.0;
+        instCtrl[8] = 68;
+        instCtrl[9] = 10.5;
+        instCtrl[7] = -2.0 + 7.5 * osc;
+        instCtrl[20] = 8.4 + 2.2 * osc;
+        instCtrl[21] = 35 + 25 * Math.max(0, osc);
+        lipRoundOut = 68;
+      }
+      if (elapsed >= activeTrick.durMs) {
+        const s = activeTrick.saved;
+        instPuckX = s.x; instPuckY = s.y; instPuckManual = s.manual;
+        activeTrick = null;
+        if ($("inst-tricks")) {
+          $("inst-tricks").querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+        }
+      }
+    }
+
+    return { stiff: stiffOut, foldMm, tractPct, f0: f0Out, lipRound: lipRoundOut, extraChink };
   }
 
   function applyInstrumentToWasm() {
@@ -489,6 +591,7 @@
     s("TipX", instCtrl[2]); s("TipY", instCtrl[3]); s("RootX", instCtrl[4]);
     s("Jaw", instCtrl[6]); s("LipGap", instCtrl[7]);
     s("LipRound", instCtrl[8]); s("Protrude", instCtrl[9]); s("Velum", instCtrl[10]);
+    s("Larynx", instCtrl[13]); s("GlottalChink", p.extraChink || 0);
     s("CT", instCtrl[15]); s("TA", instCtrl[16]);
     s("LCA", instCtrl[17]); s("IA", instCtrl[18]); s("PCA", instCtrl[19]);
     s("Support", instCtrl[20]);
@@ -596,6 +699,25 @@
     $("inst-whisper").classList.toggle("active", instWhisper);
     applyInstrumentToWasm();
   });
+
+  if ($("inst-tricks")) {
+    const TRICK_DUR = { yawn: 2400, yodel: 2200, crack: 2000, trill: 2000 };
+    $("inst-tricks").querySelectorAll(".chip").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.trick;
+        if (!instRunning) await startInstrument();
+        if (!instRunning) return;
+        $("inst-tricks").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === btn));
+        activeTrick = {
+          name,
+          t0: performance.now(),
+          durMs: TRICK_DUR[name] || 2000,
+          saved: { x: instPuckX, y: instPuckY, manual: instPuckManual },
+        };
+        applyInstrumentToWasm();
+      });
+    });
+  }
 
   const pad = $("vowel-pad"), puck = $("pad-puck");
   let padDown = false;

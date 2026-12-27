@@ -1029,6 +1029,7 @@ pub fn extract_fullband_100hz(pcm: &[f32]) -> (Vec<f32>, usize) {
 struct State {
     dur: Option<DurationModel>,
     motor: Option<MotorModel>,
+    diva: Option<MotorModel>,
     inv: Option<InverseModel>,
     bytes_buf: Vec<u8>,
     in_buf: Vec<f32>,
@@ -1041,6 +1042,7 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State {
         dur: None,
         motor: None,
+        diva: None,
         inv: None,
         bytes_buf: Vec::new(),
         in_buf: Vec::new(),
@@ -1091,6 +1093,17 @@ pub extern "C" fn load_motor(len: usize) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn load_diva(len: usize) -> i32 {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        match MotorModel::load(&st.bytes_buf[..len]) {
+            Ok(m) => { st.diva = Some(m); 1 }
+            Err(_) => 0,
+        }
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn load_inverse(len: usize) -> i32 {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
@@ -1125,6 +1138,40 @@ pub extern "C" fn run_motor(t_len: usize) -> usize {
         };
         let n = out.len();
         st.out_buf = out;
+        n
+    })
+}
+
+/// Runs HD DIVA cascade: 150-D linguistic -> DIVA AcousticConformer (82-D) -> FastInverseV3 (66-D)
+#[no_mangle]
+pub extern "C" fn run_diva(t_len: usize) -> usize {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let (ctrl, spk) = {
+            let Some(d) = st.diva.as_ref() else { return 0; };
+            let Some(inv) = st.inv.as_ref() else { return 0; };
+            let ac_norm = d.forward(&st.in_buf[..t_len * d.in_dim], t_len);
+            inv.forward(&ac_norm, t_len)
+        };
+        let n = ctrl.len();
+        st.out_buf = ctrl;
+        st.spk_out = spk;
+        n
+    })
+}
+
+/// Runs FastInverseV3 directly from normalized 82-D acoustic frames in in_buf
+#[no_mangle]
+pub extern "C" fn run_inverse_ac(t_len: usize) -> usize {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let (ctrl, spk) = {
+            let Some(inv) = st.inv.as_ref() else { return 0; };
+            inv.forward(&st.in_buf[..t_len * inv.in_dim], t_len)
+        };
+        let n = ctrl.len();
+        st.out_buf = ctrl;
+        st.spk_out = spk;
         n
     })
 }
