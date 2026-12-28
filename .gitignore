@@ -23,3 +23,4 @@ out/
 !web/head3d/idle-pose.f32
 *.f64
 *.wpcm
+web/samples_v18/

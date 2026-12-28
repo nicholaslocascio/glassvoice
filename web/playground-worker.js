@@ -588,7 +588,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=17", "Pure American v17-GRPO Motor NN (3.31 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=18", "Pure American v18-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -597,7 +597,7 @@ async function ensureInverseModel() {
   await ensureSim();
   await ensureNNCore();
   if (!invLoaded) {
-    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=16", "FastInverseV3 Conformer (2.66 MB)", nnWasm.load_inverse);
+    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=18", "FastInverseV5-TR Conformer (2.66 MB)", nnWasm.load_inverse);
     invLoaded = true;
   }
 }
@@ -606,7 +606,7 @@ async function ensureDivaModels() {
   await ensureTTSModels();
   await ensureInverseModel();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=17", "HD DIVA v17-GRPO Acoustic Conformer (7.33 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=18", "HD DIVA v18-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
     divaLoaded = true;
   }
 }
@@ -792,7 +792,7 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "hd"
-          ? "Running HD DIVA (Acoustic + FastInverseV3, WASM SIMD)…"
+          ? "Running HD DIVA v18 (Acoustic + FastInverseV5-TR, WASM SIMD)…"
           : "Running American Duration + Motor NN (WASM SIMD)…",
       });
       const tNN = performance.now();
