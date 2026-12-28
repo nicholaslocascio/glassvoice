@@ -1,4 +1,4 @@
-use chimera_neural_wasm::{DurationModel, InverseModel, MotorModel, extract_fullband_100hz};
+use chimera_neural_wasm::{DurationModel, InverseModel, MotorModel, extract_fullband_100hz, refine_pcm48};
 use std::env;
 use std::fs;
 
@@ -49,6 +49,15 @@ fn main() {
             write_f32(&args[4], &ctrl);
             write_f32(&args[5], &spk);
             write_f32(&args[6], &raw_ac);
+        }
+        "refine" => {
+            let model = MotorModel::load(&fs::read(&args[2]).unwrap()).unwrap();
+            let pcm = read_f32(&args[3]);
+            let x_ling = read_f32(&args[4]);
+            let d_clamp: f32 = args[5].parse().unwrap();
+            let t_ling = x_ling.len() / 150;
+            let y = refine_pcm48(&model, &pcm, &x_ling, t_ling, d_clamp);
+            write_f32(&args[6], &y);
         }
         _ => panic!("unknown mode {mode}"),
     }

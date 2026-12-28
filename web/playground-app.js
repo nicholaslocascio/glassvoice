@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=20");
+      worker = new Worker("playground-worker.js?v=23");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -283,12 +283,13 @@
     if (e.key === "Enter") { e.preventDefault(); runTTS(); }
   });
 
-  let ttsQuality = "hd";
+  let ttsQuality = "studio";
   const qualityPills = $("tts-quality-pills");
   if (qualityPills) {
     qualityPills.querySelectorAll(".view-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
-        ttsQuality = pill.dataset.quality === "hd" ? "hd" : "fast";
+        const q = pill.dataset.quality;
+        ttsQuality = q === "fast" ? "fast" : (q === "hd" ? "hd" : "studio");
         qualityPills.querySelectorAll(".view-pill").forEach((b) => b.classList.toggle("active", b === pill));
       });
     });
@@ -377,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "hd" ? "HD DIVA" : "Fast 3.2 MB";
+        const qTag = res.quality === "studio" ? "HD + Studio" : (res.quality === "hd" ? "Pure 3D Physics" : "Fast 3.2 MB");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;

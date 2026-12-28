@@ -694,7 +694,7 @@
             <button id="eng-server" type="button" disabled>GPU</button>
           </div>
           <span class="status-dot"></span>
-          <span id="engine-status">3D vocal tract · 3.5 MB motor net · local WASM</span>
+          <span id="engine-status">3D vocal tract · Pure 3D &amp; Studio v23c · local WASM</span>
         </div>
       </div>
 
@@ -744,9 +744,10 @@
             <button class="chip" data-text="Listen to the false vocal folds vibrating right above the glottis." data-spk="thomas" data-style="throat">Throat Growl</button>
             <button class="chip" data-text="You say /təˈmeɪ.toʊ/, I say /təˈmɑː.toʊ/. Please say /ˈɡlæs.vɔɪs/ clearly." data-spk="talia" data-style="default">/IPA/ Control</button>
           </div>
-          <div class="glass-pill-group" id="tts-quality-pills" role="group" aria-label="Neural model quality" style="background:rgba(255,255,255,0.04); padding:3px;">
-            <button type="button" class="view-pill active" data-quality="hd" title="9.7 MB HD DIVA v20-GRPO + FastInverseV6-TR (16.5% non-whisper WER / 9.2% CER / 72.4% Overrides)">HD DIVA v20</button>
-            <button type="button" class="view-pill" data-quality="fast" title="3.2 MB v20-GRPO direct motor network (instant, 18.9% non-whisper WER / 25.0% overall WER)">Fast 3.2 MB</button>
+          <div class="glass-pill-group" id="tts-quality-pills" role="group" aria-label="Synthesis quality mode" style="background:rgba(255,255,255,0.04); padding:3px;">
+            <button type="button" class="view-pill active" data-quality="studio" title="48 kHz 3D Physical Vocal Tract + 4.5 MB v23c complex-STFT residual sharpener (13.8% nw-WER · 7.2% CER · 72.4% Overrides)">HD + Studio</button>
+            <button type="button" class="view-pill" data-quality="hd" title="100% Pure 3D Physics (zero neural audio post-filter): HD DIVA v20-GRPO + FastInverseV6-TR (16.5% nw-WER · 9.2% CER)">Pure 3D</button>
+            <button type="button" class="view-pill" data-quality="fast" title="100% Pure 3D Physics (instant 3.2 MB v20-GRPO motor network, 18.9% nw-WER)">Fast 3.2 MB</button>
           </div>
         </div>
 
@@ -1094,12 +1095,12 @@
     </section>
 
     <footer class="foot">
-      <div><strong>Glassvoice</strong> · 3D physical vocal tract v30 (0.819 eSTOI ceiling) + v20-GRPO HD DIVA (16.5% nw-WER · /IPA/ control) · MIT License</div>
+      <div><strong>Glassvoice</strong> · 3D physical vocal tract v30 (0.819 eSTOI ceiling) · Pure 3D v20-GRPO (16.5% nw-WER) &amp; HD + Studio v23c (13.8% nw-WER · /IPA/ control) · MIT License</div>
       <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
   <script type="module" src="head3d.js?v=2"></script>
-  <script src="playground-app.js?v=22"></script>
+  <script src="playground-app.js?v=23"></script>
 </body>
 </html>

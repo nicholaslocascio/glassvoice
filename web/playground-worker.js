@@ -616,6 +616,7 @@ let durLoaded = false;
 let motorLoaded = false;
 let divaLoaded = false;
 let invLoaded = false;
+let refineLoaded = false;
 let cmuLex = null;
 
 async function fetchBytes(url, label) {
@@ -642,7 +643,7 @@ async function ensureSim() {
 
 async function ensureNNCore() {
   if (nnWasm) return;
-  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=2", "SIMD neural WASM engine");
+  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=3", "SIMD neural WASM engine");
   const inst = await WebAssembly.instantiate(bytes, {});
   nnWasm = inst.instance.exports;
 }
@@ -693,6 +694,14 @@ async function ensureDivaModels() {
   }
 }
 
+async function ensureStudioModels() {
+  await ensureDivaModels();
+  if (!refineLoaded) {
+    await loadModelIntoNN("wasm-models/phys_refine_int8.bin?v=23c", "Studio Physics-Residual Sharpener v23c (4.5 MB)", nnWasm.load_refine);
+    refineLoaded = true;
+  }
+}
+
 const STRIPS_LEN = 3 + 11 * 32; // exact match to Simulation.frame() in src/lab/simulation.ts
 
 function captureWasmFrame(w) {
@@ -715,7 +724,7 @@ function captureWasmFrame(w) {
   return out;
 }
 
-function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperMode) {
+function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperMode, refineX = null) {
   // 1. Set all default + V12_BASE + speaker preset parameters before start()
   for (let i = 0; i < simSpecs.length; i++) {
     simWasm.set(i, simSpecs[i].default);
@@ -803,10 +812,28 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
     }
   }
 
-  const wavBuf = encodeWav16(outPcm, whisperMode ? 0.068 : 0.085);
+  let finalPcm = outPcm;
+  let refineMs = 0;
+  if (refineX && refineLoaded && nnWasm && nnWasm.run_refine_pcm48) {
+    postMessage({ type: "progress", pct: 95, stage: "Applying 4.5 MB Studio physics-residual sharpener (WASM SIMD)…" });
+    const tRef = performance.now();
+    const nPcm = outPcm.length;
+    const inPtr = nnWasm.alloc_input(nPcm + refineX.length);
+    const view = new Float32Array(nnWasm.memory.buffer, inPtr, nPcm + refineX.length);
+    view.set(outPcm, 0);
+    view.set(refineX, nPcm);
+    const nOut = nnWasm.run_refine_pcm48(nPcm, T, 7.5);
+    if (nOut > 0) {
+      finalPcm = new Float32Array(new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nOut));
+    }
+    refineMs = performance.now() - tRef;
+  }
+
+  const wavBuf = encodeWav16(finalPcm, whisperMode ? 0.068 : 0.085);
   return {
     wavBuf,
-    durationS: outPcm.length / RATE,
+    durationS: finalPcm.length / RATE,
+    refineMs: Math.round(refineMs),
     traceCtrl,
     traceScans,
     traceFrames,
@@ -842,15 +869,16 @@ self.onmessage = async (ev) => {
     }
 
     if (msg.cmd === "preload") {
-      await ensureDivaModels();
-      postMessage({ type: "ready", id, ttsReady: true, invReady: invLoaded });
+      await ensureStudioModels();
+      postMessage({ type: "ready", id, ttsReady: true, invReady: invLoaded, refineReady: refineLoaded });
       return;
     }
 
     if (msg.cmd === "tts") {
       const tAll = performance.now();
-      const quality = msg.quality === "fast" ? "fast" : "hd";
-      if (quality === "hd") await ensureDivaModels();
+      const quality = msg.quality === "fast" ? "fast" : (msg.quality === "hd" ? "hd" : "studio");
+      if (quality === "studio") await ensureStudioModels();
+      else if (quality === "hd") await ensureDivaModels();
       else await ensureTTSModels();
       const text = String(msg.text || "").trim();
       if (!text) throw new Error("Please enter some English text.");
@@ -873,9 +901,11 @@ self.onmessage = async (ev) => {
       postMessage({
         type: "progress",
         pct: 5,
-        stage: quality === "hd"
-          ? "Running HD DIVA v20-GRPO (Acoustic + FastInverseV6-TR, WASM SIMD)…"
-          : "Running American Duration + Motor v20-GRPO NN (WASM SIMD)…",
+        stage: quality === "studio"
+          ? "Running HD DIVA v20 + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          : (quality === "hd"
+            ? "Running Pure 3D HD DIVA v20-GRPO (Zero-Vocoder WASM SIMD)…"
+            : "Running Fast 3.2 MB v20-GRPO Motor NN (WASM SIMD)…"),
       });
       const tNN = performance.now();
 
@@ -899,18 +929,18 @@ self.onmessage = async (ev) => {
       const { X, T10, allowVel, isSil } = encodeAmerican100Hz(phones, stress, ws, we, ds, spkIdx, spkInfo.preset, styleIdx);
       const xmPtr = nnWasm.alloc_input(X.length);
       new Float32Array(nnWasm.memory.buffer, xmPtr, X.length).set(X);
-      const nOut = quality === "hd" ? nnWasm.run_diva(T10) : nnWasm.run_motor(T10);
+      const nOut = quality === "fast" ? nnWasm.run_motor(T10) : nnWasm.run_diva(T10);
       const rawMotor = new Float32Array(new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nOut));
       const nnMs = performance.now() - tNN;
 
-      // 3. Decode + Anatomy + Moving 3D v30 WASM Render
+      // 3. Decode + Anatomy + Moving 3D v30 WASM Render (+ optional v23c Studio sharpener)
       const dec = decodeController(rawMotor, T10, allowVel, isSil);
       const adj = applyAnatomyAndWhisper(dec.ctrl, T10, spkInfo.preset, foldDelta, tractDelta, pitchSt, whisperMode);
       if (falseFolds > 0) {
         adj.extraBase = { ...(adj.extraBase || {}), FalseFolds: falseFolds };
       }
       const tSim = performance.now();
-      const sim = renderV26InWasm(adj.preset, adj.ctrl, dec.scans, dec.modes, dec.dct, T10, adj.extraBase, whisperMode);
+      const sim = renderV26InWasm(adj.preset, adj.ctrl, dec.scans, dec.modes, dec.dct, T10, adj.extraBase, whisperMode, quality === "studio" ? X : null);
       const renderS = (performance.now() - tSim) / 1000.0;
 
       postMessage(
@@ -921,7 +951,7 @@ self.onmessage = async (ev) => {
           quality,
           wavBuf: sim.wavBuf,
           durationS: sim.durationS,
-          nnMs: Math.round(nnMs * 10) / 10,
+          nnMs: Math.round((nnMs + (sim.refineMs || 0)) * 10) / 10,
           renderS: Math.round(renderS * 100) / 100,
           totalS: Math.round(((performance.now() - tAll) / 1000) * 100) / 100,
           phones,

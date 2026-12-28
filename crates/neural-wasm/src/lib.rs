@@ -1024,6 +1024,269 @@ pub fn extract_fullband_100hz(pcm: &[f32]) -> (Vec<f32>, usize) {
 }
 
 // ---------------------------------------------------------------------------
+// Exact 48 kHz <-> 24 kHz Kaiser-Sinc Resampler + 512-pt STFT/iSTFT
+// for PhysRefineNetV2 (matches scipy.signal.resample_poly + torch.stft/istft!)
+// ---------------------------------------------------------------------------
+fn bessel_i0(x: f64) -> f64 {
+    let mut sum = 1.0f64;
+    let mut term = 1.0f64;
+    let hx = 0.5 * x;
+    for k in 1..22 {
+        term *= (hx / (k as f64)) * (hx / (k as f64));
+        sum += term;
+    }
+    sum
+}
+
+fn kaiser_sinc_halfband_41() -> [f32; 41] {
+    // Matches scipy.signal.resample_poly(x, 1, 2) / (x, 2, 1): half_len=20, beta=5.0, fc=0.25
+    let mut h = [0.0f64; 41];
+    let beta = 5.0f64;
+    let inv_i0 = 1.0 / bessel_i0(beta);
+    let mut sum = 0.0f64;
+    for i in 0..41 {
+        let n = (i as f64) - 20.0;
+        let sinc = if n == 0.0 {
+            0.5
+        } else {
+            let arg = std::f64::consts::PI * 0.5 * n;
+            0.5 * arg.sin() / arg
+        };
+        let r = n / 20.0;
+        let win = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) * inv_i0;
+        h[i] = sinc * win;
+        sum += h[i];
+    }
+    let mut out = [0.0f32; 41];
+    for i in 0..41 {
+        out[i] = (h[i] / sum) as f32;
+    }
+    out
+}
+
+fn resample_48k_to_24k(pcm48: &[f32], scale: f32) -> Vec<f32> {
+    let h = kaiser_sinc_halfband_41();
+    let n48 = pcm48.len();
+    let n24 = (n48 + 1) / 2;
+    let mut out = vec![0.0f32; n24];
+    for i in 0..n24 {
+        let center = (i * 2) as isize;
+        let mut acc = 0.0f32;
+        for k in 0..41 {
+            let idx = center + (k as isize) - 20;
+            if idx >= 0 && (idx as usize) < n48 {
+                acc += pcm48[idx as usize] * scale * h[k];
+            }
+        }
+        out[i] = acc;
+    }
+    out
+}
+
+fn resample_24k_to_48k(pcm24: &[f32], target_len: usize) -> Vec<f32> {
+    let h = kaiser_sinc_halfband_41();
+    let n24 = pcm24.len();
+    let mut out = vec![0.0f32; target_len];
+    for i in 0..target_len {
+        let mut acc = 0.0f32;
+        // Zero-inserted signal has non-zero samples only at even indices 2*m
+        // idx = i + k - 20 must be even => k has same parity as i
+        let k_start = i & 1;
+        let mut k = k_start;
+        while k < 41 {
+            let idx = (i as isize) + (k as isize) - 20;
+            if idx >= 0 {
+                let m = (idx as usize) >> 1;
+                if m < n24 {
+                    acc += pcm24[m] * h[k];
+                }
+            }
+            k += 2;
+        }
+        out[i] = acc * 2.0;
+    }
+    out
+}
+
+fn fft_512(re: &mut [f32; 512], im: &mut [f32; 512]) {
+    let n = 512usize;
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while (j & bit) != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let mut len = 2usize;
+    while len <= n {
+        let ang = -2.0 * PI / (len as f32);
+        let wr0 = ang.cos();
+        let wi0 = ang.sin();
+        let half = len >> 1;
+        let mut i = 0usize;
+        while i < n {
+            let (mut wr, mut wi) = (1.0f32, 0.0f32);
+            for k in 0..half {
+                let u = i + k;
+                let v = u + half;
+                let ur = re[u];
+                let ui = im[u];
+                let vr = re[v] * wr - im[v] * wi;
+                let vi = re[v] * wi + im[v] * wr;
+                re[u] = ur + vr;
+                im[u] = ui + vi;
+                re[v] = ur - vr;
+                im[v] = ui - vi;
+                let nwr = wr * wr0 - wi * wi0;
+                wi = wr * wi0 + wi * wr0;
+                wr = nwr;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+}
+
+/// Runs PhysRefineNetV2 on 48 kHz 3D physical PCM + optional 150-D X_ling [t_ling * 150].
+pub fn refine_pcm48(
+    model: &MotorModel,
+    pcm48: &[f32],
+    x_ling: &[f32],
+    t_ling: usize,
+    d_lm_clamp: f32,
+) -> Vec<f32> {
+    const N_FFT: usize = 512;
+    const WIN_LEN: usize = 480;
+    const HOP: usize = 240;
+    const N_BINS: usize = 257;
+    const IN_LING: usize = 150;
+    const IN_DIM: usize = 3 * N_BINS + IN_LING; // 921
+
+    let n48 = pcm48.len();
+    if n48 < 480 {
+        return pcm48.to_vec();
+    }
+    let mut ss = 0.0f64;
+    for &v in pcm48 {
+        let d = v as f64;
+        ss += d * d;
+    }
+    let rms = ((ss / (n48 as f64)) + 1e-10).sqrt() as f32;
+    let sc = 0.085 / rms.max(1e-4);
+
+    let y24 = resample_48k_to_24k(pcm48, sc);
+    let n24 = y24.len();
+    let lmax = ((n24 + HOP - 1) / HOP) * HOP;
+    let mut w_t = vec![0.0f32; lmax];
+    w_t[..n24].copy_from_slice(&y24);
+
+    // Center reflect padding by N_FFT / 2 = 256 (exact match to torch.stft center=True, pad_mode="reflect")
+    let pad = N_FFT / 2;
+    let mut padded = vec![0.0f32; lmax + N_FFT];
+    padded[pad..pad + lmax].copy_from_slice(&w_t);
+    for k in 0..pad {
+        let src_l = (k + 1).min(lmax.saturating_sub(1));
+        padded[pad - 1 - k] = w_t[src_l];
+        let src_r = lmax.saturating_sub(2 + k);
+        padded[pad + lmax + k] = w_t[src_r];
+    }
+
+    // Periodic 480-pt Hann window zero-padded symmetrically by 16 on each side to 512
+    let mut win = [0.0f32; N_FFT];
+    for i in 0..WIN_LEN {
+        win[16 + i] = 0.5 * (1.0 - (2.0 * PI * (i as f32) / (WIN_LEN as f32)).cos());
+    }
+
+    let t_s = lmax / HOP + 1;
+    let mut log_mag_all = vec![0.0f32; t_s * N_BINS];
+    let mut cos_all = vec![0.0f32; t_s * N_BINS];
+    let mut sin_all = vec![0.0f32; t_s * N_BINS];
+    let mut u = vec![0.0f32; t_s * IN_DIM];
+
+    let mut re = [0.0f32; N_FFT];
+    let mut im = [0.0f32; N_FFT];
+    for t in 0..t_s {
+        let fr = &padded[t * HOP..t * HOP + N_FFT];
+        for i in 0..N_FFT {
+            re[i] = fr[i] * win[i];
+            im[i] = 0.0;
+        }
+        fft_512(&mut re, &mut im);
+        let u_row = &mut u[t * IN_DIM..(t + 1) * IN_DIM];
+        let lm_row = &mut log_mag_all[t * N_BINS..(t + 1) * N_BINS];
+        let c_row = &mut cos_all[t * N_BINS..(t + 1) * N_BINS];
+        let s_row = &mut sin_all[t * N_BINS..(t + 1) * N_BINS];
+        for k in 0..N_BINS {
+            let mag = (re[k] * re[k] + im[k] * im[k]).sqrt().max(1e-6);
+            let lm = mag.ln();
+            let c = re[k] / mag;
+            let s = im[k] / mag;
+            lm_row[k] = lm;
+            c_row[k] = c;
+            s_row[k] = s;
+            u_row[k] = (lm + 5.0) * 0.25;
+            u_row[N_BINS + k] = c;
+            u_row[2 * N_BINS + k] = s;
+        }
+        if t < t_ling && (t + 1) * IN_LING <= x_ling.len() {
+            u_row[3 * N_BINS..IN_DIM].copy_from_slice(&x_ling[t * IN_LING..(t + 1) * IN_LING]);
+        }
+    }
+
+    let delta = model.forward(&u, t_s);
+
+    // Overlap-add iSTFT (exact match to torch.istft center=True, length=lmax)
+    let total_len = (t_s - 1) * HOP + N_FFT;
+    let mut ola = vec![0.0f32; total_len];
+    let mut wsum = vec![0.0f32; total_len];
+    let inv_n = 1.0 / (N_FFT as f32);
+
+    for t in 0..t_s {
+        let d_row = &delta[t * (3 * N_BINS)..(t + 1) * (3 * N_BINS)];
+        let lm_row = &log_mag_all[t * N_BINS..(t + 1) * N_BINS];
+        let c_row = &cos_all[t * N_BINS..(t + 1) * N_BINS];
+        let s_row = &sin_all[t * N_BINS..(t + 1) * N_BINS];
+        for k in 0..N_BINS {
+            let d_lm = d_row[k].clamp(-d_lm_clamp, d_lm_clamp);
+            let mag_out = (lm_row[k] + d_lm).clamp(-15.0, 5.0).exp();
+            let ru = c_row[k] + d_row[N_BINS + k];
+            let iu = s_row[k] + d_row[2 * N_BINS + k];
+            let inv_nu = 1.0 / (ru * ru + iu * iu + 1e-8).sqrt();
+            let rk = mag_out * ru * inv_nu;
+            let ik = mag_out * iu * inv_nu;
+            // Conjugate input for inverse FFT via forward fft_512
+            re[k] = rk;
+            im[k] = -ik;
+            if k > 0 && k < N_BINS - 1 {
+                re[N_FFT - k] = rk;
+                im[N_FFT - k] = ik;
+            }
+        }
+        fft_512(&mut re, &mut im);
+        let base = t * HOP;
+        for i in 0..N_FFT {
+            let wi = win[i];
+            ola[base + i] += re[i] * inv_n * wi;
+            wsum[base + i] += wi * wi;
+        }
+    }
+
+    let inv_sc = 1.0 / sc;
+    let mut y24_out = vec![0.0f32; n24];
+    for i in 0..n24 {
+        let ws = wsum[pad + i];
+        y24_out[i] = if ws > 1e-8 { (ola[pad + i] / ws) * inv_sc } else { 0.0 };
+    }
+    resample_24k_to_48k(&y24_out, n48)
+}
+
+// ---------------------------------------------------------------------------
 // WASM C ABI Exports
 // ---------------------------------------------------------------------------
 struct State {
@@ -1031,6 +1294,7 @@ struct State {
     motor: Option<MotorModel>,
     diva: Option<MotorModel>,
     inv: Option<InverseModel>,
+    refine: Option<MotorModel>,
     bytes_buf: Vec<u8>,
     in_buf: Vec<f32>,
     out_buf: Vec<f32>,
@@ -1044,6 +1308,7 @@ thread_local! {
         motor: None,
         diva: None,
         inv: None,
+        refine: None,
         bytes_buf: Vec::new(),
         in_buf: Vec::new(),
         out_buf: Vec::new(),
@@ -1111,6 +1376,41 @@ pub extern "C" fn load_inverse(len: usize) -> i32 {
             Ok(m) => { st.inv = Some(m); 1 }
             Err(_) => 0,
         }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn load_refine(len: usize) -> i32 {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        match MotorModel::load(&st.bytes_buf[..len]) {
+            Ok(m) => { st.refine = Some(m); 1 }
+            Err(_) => 0,
+        }
+    })
+}
+
+/// Runs PhysRefineNetV2 on 48 kHz PCM + optional X_ling packed sequentially in in_buf:
+///   in_buf[0..n_samples] = pcm48
+///   in_buf[n_samples..n_samples + t_ling * 150] = X_ling (if t_ling > 0)
+#[no_mangle]
+pub extern "C" fn run_refine_pcm48(n_samples: usize, t_ling: usize, d_lm_clamp: f32) -> usize {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        let out = {
+            let Some(m) = st.refine.as_ref() else { return 0; };
+            let pcm = &st.in_buf[..n_samples];
+            let x_end = (n_samples + t_ling * 150).min(st.in_buf.len());
+            let x_ling = if t_ling > 0 && x_end > n_samples {
+                &st.in_buf[n_samples..x_end]
+            } else {
+                &[]
+            };
+            refine_pcm48(m, pcm, x_ling, t_ling, d_lm_clamp)
+        };
+        let n = out.len();
+        st.out_buf = out;
+        n
     })
 }
 
