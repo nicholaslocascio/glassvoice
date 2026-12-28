@@ -193,6 +193,8 @@ pub struct Shape {
     pub artic_speed: f64,
     /// Consonant turbulence spectral clarity (0..2, default 0 = legacy 160-2900 Hz jet).
     pub jet_clarity: f64,
+    /// Plosive release transient & labiodental obstacle gain (0..2, default 0 = bit-exact off).
+    pub plosive_burst: f64,
     /// Fractional compression of the terminal nasal airways, right and left.
     /// Saved on the shape so a frozen resonance probe sees the same outlet.
     pub pinch: [f64; 2],
@@ -230,6 +232,7 @@ impl Shape {
             tract_scale: 1.,
             artic_speed: 1.,
             jet_clarity: 0.,
+            plosive_burst: 0.,
             pinch: [0.; 2],
             center: data.center.map(|[x, y, z]| V(x, y, z)),
             normal: [V(0., 1., 0.); SECTIONS],

@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=18");
+      worker = new Worker("playground-worker.js?v=19");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -283,7 +283,7 @@
     if (e.key === "Enter") { e.preventDefault(); runTTS(); }
   });
 
-  let ttsQuality = "fast";
+  let ttsQuality = "hd";
   const qualityPills = $("tts-quality-pills");
   if (qualityPills) {
     qualityPills.querySelectorAll(".view-pill").forEach((pill) => {
@@ -611,7 +611,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=26");
+        const resp = await fetch("live-sim.wasm?v=30");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();

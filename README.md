@@ -1,6 +1,6 @@
 # Glassvoice
 
-**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles (`0.819 eSTOI / 0.870 STOI` physics ceiling), driven by a 3.5M-parameter (`3.2 MB`) neural motor network (`27.0%` Pure TTS WER) — plus an optional `9.7 MB` HD DIVA cascade (`22.4%` non-whisper WER / `10.4%` CER) — trained on 22.9 hours of multi-speaker 48 kHz speech with Trust-Region Real-Simulator Inversion (`TR-SAPI`) and direct real-simulator GRPO reinforcement learning. Runs 100% locally in your browser via Rust + WebAssembly.**
+**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles (`0.819 eSTOI / 0.870 STOI` physics ceiling, including coupled ventricular false vocal folds for throat singing & growl), driven by our `9.7 MB` HD DIVA `v19-GRPO` cascade (`23.3%` Pure TTS WER / `9.2%` non-whisper CER / `45.2%` pure whisper WER) and `3.2 MB` Fast Motor (`27.0%` Pure TTS WER) — trained with Trust-Region Real-Simulator Inversion (`TR-SAPI`) and word-aligned real-simulator GRPO reinforcement learning. Runs 100% locally in your browser via Rust + WebAssembly.**
 
 - **Live In-Browser Playground:** [glassvoice.pages.dev](https://glassvoice.pages.dev) (zero server, zero GPU)
 - **Model Weights & 3D Demos:** [huggingface.co/nicholaslocascio/glassvoice](https://huggingface.co/nicholaslocascio/glassvoice)
@@ -23,12 +23,12 @@ Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal
 
 | Component | Parameters | Browser `int8` Size (in Git) | FP32 Size (Hugging Face) | Correlation vs. FP32 |
 |---|---:|---:|---:|---:|
-| **American TTS Motor Network v18-GRPO** (`v14_american_int8.bin`) | 3.22M | **3.2 MB** | 12.3 MB | `0.999920` |
-| **HD DIVA Acoustic Conformer v18-GRPO** (`diva_hd_int8.bin`, optional HD toggle) | 7.19M | **7.0 MB** | 27.5 MB | `0.999966` |
+| **American TTS Motor Network v18-GRPO** (`v14_american_int8.bin`, Fast 3.2 MB) | 3.22M | **3.2 MB** | 12.3 MB | `0.999920` |
+| **HD DIVA Acoustic Conformer v19-GRPO** (`diva_hd_int8.bin`, default HD) | 7.19M | **7.0 MB** | 27.5 MB | `0.999936` |
 | **American Duration Network v15** (`v14_duration_int8.bin`) | 272K | **282 KB** | 1.0 MB | `0.999990` |
-| **FastInverseV5-TR Browser Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.3 MB | `0.999971` |
+| **FastInverseV6-TR Browser Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.3 MB | `0.999947` |
 | **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **82 KB** | - | Exact SIMD |
-| **3D Physical Vocal-Tract Engine** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
+| **3D Physical Vocal-Tract Engine v30** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
 | **American Lexicon** (`cmudict-us.json`) | 125,924 words | **3.7 MB** | - | Stress-aware |
 
 All browser `int8` weights and WebAssembly binaries are committed directly under [`web/`](./web/) so anyone can clone and run locally with zero setup. Full FP32 PyTorch checkpoints and high-bitrate 1080p 60fps demos are hosted on [Hugging Face](https://huggingface.co/nicholaslocascio/glassvoice).
@@ -45,7 +45,7 @@ python3 -m http.server 8000
 ```
 
 Inside the Playground you can:
-1. **Speak Any Text (`Fast 3.2 MB` or `HD DIVA`):** Type any English sentence, toggle between the instant `3.2 MB` **v18-GRPO** direct motor network (`27.0%` Pure TTS WER) and the `9.7 MB` **HD DIVA v18-GRPO** Acoustic+Inverse cascade (`22.4%` non-whisper WER / `10.4%` CER), choose American speakers (`Jerry`, `Talia`, `Thomas`, `Elisabeth`) or **Pure Physical Whisper**, and adjust vocal fold length (mm), vocal tract scale (%), pitch, and speed while watching the 3D Glass Head & 83 muscles animate live.
+1. **Speak Any Text (`HD DIVA v19` or `Fast 3.2 MB`):** Type any English sentence, toggle between the default `9.7 MB` **HD DIVA v19-GRPO** Acoustic+Inverse cascade (`23.3%` Pure TTS WER / `9.2%` non-whisper CER / `45.2%` pure whisper WER) and the instant `3.2 MB` **Fast Motor** (`27.0%` Pure TTS WER), choose American speakers (`Jerry`, `Talia`, `Thomas`, `Elisabeth`), **Pure Physical Whisper**, or **`v30` Throat Singing / Ventricular Growl** (`FalseFolds`), and adjust vocal fold length (mm), vocal tract scale (%), pitch, and speed while watching the 3D Glass Head & 83 muscles animate live.
 2. **Play Live Tract + Vocal Tricks:** Stream real-time 48 kHz 3D vocal-tract physics in Web Audio using a 2D vowel pad (`/i/`, `/u/`, `/æ/`, `/ɑ/`), piano keys, one-click **Vocal Tricks** (`Big Yawn`, `Alpine Yodel`, `Voice Crack`, `Lip Trill`), circular lip-pucker slider, nasality (velum), and whisper mode.
 3. **Morph Your Voice:** Record your microphone, upload an audio file, or load a 48 kHz sample clip. FastSolver recovers your 100 Hz muscle commands locally in WebAssembly and replays your voice through a **Giant Bass (+5 mm)**, **Bright Soprano (-3.5 mm)**, or **Pure Physical Whisper** body.
 4. **3D Demos & Benchmarks:** Watch 1080p 60fps 3D Glass Head demos including holiday singing duets (*Baby, It's Cold Outside* and *Last Christmas* with 3D vocal-tract beatboxing), exploded 83-muscle Alpine yodeling and trills, lungs-to-glottis voice cracking, and quality-vs-parameter benchmarks.
@@ -56,14 +56,14 @@ Inside the Playground you can:
 
 ![Glassvoice Benchmarks](web/media/card_benchmarks.png)
 
-- **0-Step Browser Voice Copy (`FastInverseV5-TR`, 2.71M / 2.7 MB):** **`0.7215 eSTOI / 0.8135 STOI / 8.05% non-whisper CER`** on frozen `am_val32` in a single 10 ms forward pass (whisper `eSTOI` jumped `0.440 -> 0.524`!).
+- **0-Step Browser Voice Copy (`FastInverseV6-TR`, 2.71M / 2.7 MB):** **`0.7341 eSTOI` (`0.7651` non-whisper) / `0.8235 STOI` / `2.98 dB MR-STFT` / `13.0%` non-whisper WER / `6.37%` non-whisper CER** on frozen `am_val32` in a single `83 ms` browser WASM pass!
 - **Pure American Zero-Reference TTS Breakthrough (frozen `am_val32`, 100% real 48 kHz Rust 3D physics):**
   - Old v14b (56-min): `0.1788 eSTOI / 0.3708 STOI / 104.9% Aligned WER / 110.7% Pure TTS WER`
-  - **New `MotorV18-256 + TR-SAPI + GRPO RL` (3.22M / 3.2 MB browser drop-in):** **`0.3427 eSTOI / 0.5386 STOI / 35.4% Aligned WER / 27.0% Pure TTS WER (16.2% CER, -83.7 pts!)`**
-  - **New `DIVA_ConfV18_384 + FastInverseV5-TR + GRPO RL` (7.0 MB + 2.7 MB HD DIVA toggle):** **`0.3630 eSTOI / 0.5614 STOI / 27.6% Aligned WER (22.4% non-whisper WER / 10.4% CER) / 27.7–29.3% Pure TTS WER (14.3–16.8% CER)`**
+  - **`MotorV18-256 + TR-SAPI + GRPO RL` (3.22M / 3.2 MB Fast browser drop-in):** **`0.3427 eSTOI / 0.5386 STOI / 27.0% Pure TTS WER (16.2% CER, -83.7 pts!)`**
+  - **New `DIVA_ConfV19_384 + FastInverseV6-TR + Word-Aligned GRPO RL` (7.0 MB + 2.7 MB default HD DIVA):** **`0.3690 eSTOI / 0.5606 STOI / 23.3% Pure TTS WER / 11.5% CER (-87.4 pts vs v14b!) — 20.2% non-whisper WER / 9.2% single-digit non-whisper CER & 45.2% pure whisper WER!`**
 - **Native 48 kHz 3D Speech Physics Ceiling (`TR-SAPI`, real 48 kHz Rust on frozen `am_val32`):** **`0.8186 eSTOI` (`0.8468` non-whisper, `0.6259` whisper) / `0.8703 STOI` / `2.89 dB MR-STFT` / `8.87%` overall CER (`6.76%` non-whisper CER)** — `0.7974` mean across all 8,595 Expresso clips (`p90 = 0.8874`)!
 - **3D Singing Duet Physics (*Baby, It's Cold Outside*):** `0.636` mean eSTOI (`0.730` peak, `7.8-17.3` cents median pitch error) with natural breath-faded note overlaps.
-- **Physics Unit & Integration Tests:** All `90/90` Rust biomechanics tests passing.
+- **Physics Unit & Integration Tests:** All `92/92` Rust biomechanics tests passing (including `v30` coupled ventricular `FalseFolds` & velocity-triggered `PlosiveBurst`).
 
 ---
 

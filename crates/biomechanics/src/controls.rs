@@ -164,6 +164,8 @@ controls! {
     JetClarity:"Consonant jet clarity","%",0.,200.,0.,"Physically grounded high-pass and 2.5-6 kHz eddy bandwidth for oral stop-burst and fricative turbulence (0% = legacy 160-2900 Hz channel jet).";
     ReturnPhase:"Glottal return phase","us",0.,200.,0.,"Fant LF mucosal-cover closure return-phase time constant T_a in microseconds (0 = instantaneous legacy shutoff; 45-85 us = natural human modal voice without softening oral fricatives).";
     GlottalChink:"Posterior glottal chink","%",0.,100.,0.,"Cartilaginous posterior glottal chink bypass opening (0% = legacy sealed closure, 15-45% = natural breathy female/conversational aspiration, 60-100% = whisper bypass).";
+    FalseFolds:"Ventricular folds","%",0.,100.,0.,"Coupled supraglottal ventricular (false) vocal fold oscillator for Kargyraa throat singing (F0/2 subharmonic), gritty rock distortion, death metal growl, and vocal fry (0% = bit-exact off).";
+    PlosiveBurst:"Plosive release burst","%",0.,200.,0.,"Velocity-triggered pressure-release stop burst transient and labiodental anterior jet radiation when a tight oral seal snaps open (0% = bit-exact off).";
 }
 pub const N: usize = SPECS.len();
 

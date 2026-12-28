@@ -42,6 +42,14 @@ pub(super) struct Passage {
     step: f64,
     pub(super) resistance: f64,
     pub(super) jets: f64,
+    pub(super) plosive_burst: f64,
+    prev_open: f64,
+    trapped_pa: f64,
+    burst_env: f64,
+    burst_face: Vector,
+    burst_hp: f64,
+    burst_lp: f64,
+    burst_rng: Rng,
 }
 impl Passage {
     pub(super) fn new(
@@ -91,6 +99,14 @@ impl Passage {
             step,
             resistance: 0.,
             jets: 0.,
+            plosive_burst: 0.,
+            prev_open: 2.0,
+            trapped_pa: 0.,
+            burst_env: 0.,
+            burst_face: ZERO,
+            burst_hp: 0.,
+            burst_lp: 0.,
+            burst_rng: Rng::new(0x7c41_a93d),
         }
     }
     /// Reintegrate the divergence of the registered velocity basis.
@@ -132,7 +148,15 @@ impl Passage {
             self.loss.impulse = mul(r, &self.loss.impulse);
         }
     }
-    pub(super) fn adjust(&mut self, shape: &Shape, inverse: &Matrix, v: &Vector, travel: usize) {
+    pub(super) fn adjust(
+        &mut self,
+        shape: &Shape,
+        inverse: &Matrix,
+        v: &Vector,
+        pressure: &Vector,
+        elements: &[Slice],
+        travel: usize,
+    ) {
         self.prior = self.loss;
         self.old_boundary = self.boundary;
         self.boundary.active = false;
@@ -243,6 +267,40 @@ impl Passage {
                 self.prior = self.loss.scaled(self.old_boundary.area);
             }
         }
+        // Velocity-triggered physical plosive release transient: tracks trapped
+        // upstream pressure while an oral constriction is tight (< 0.22 cm²) and
+        // fires a brief (~3.8 ms) broadband release burst strictly when the seal
+        // snaps open (zero firing on steady vowels or when plosive_burst == 0).
+        if self.plosive_burst > 1e-6 {
+            let j_oral = (12..SECTIONS)
+                .min_by(|&i, &j| a[i].total_cmp(&a[j]))
+                .unwrap();
+            let open_oral = a[j_oral];
+            let p_up = dot(&elements[j_oral.saturating_sub(1)].mean, pressure).max(0.);
+            if open_oral < 0.22 {
+                self.trapped_pa = (self.trapped_pa * 0.55 + p_up * 0.45).max(p_up);
+            }
+            if self.prev_open < 0.22
+                && open_oral > self.prev_open * 1.15
+                && (open_oral - self.prev_open) > 0.015
+                && self.trapped_pa > 35.
+            {
+                let p_scale = sqrt((self.trapped_pa / 400.).clamp(0.05, 4.0));
+                let rate_scale = ((open_oral - self.prev_open) / 0.16).clamp(0.20, 1.6);
+                let add = self.plosive_burst * p_scale * rate_scale;
+                self.burst_env = (self.burst_env + add).min(2.6);
+                let bf = j_oral.min(FACES - 1);
+                self.burst_face = mul(inverse, &self.planes[bf].flux).map(|x| x * self.gain);
+                self.trapped_pa *= 0.25;
+            } else if open_oral >= 0.28 {
+                self.trapped_pa *= 0.5;
+            }
+            self.prev_open = open_oral;
+        } else {
+            self.burst_env = 0.;
+            self.trapped_pa = 0.;
+            self.prev_open = 2.0;
+        }
         self.terminal = n >= 2 && src[1].src == FACES - 1;
         for (k, jet) in self.release.iter_mut().enumerate() {
             if k + 1 >= n || self.jets < 1e-7 {
@@ -313,6 +371,20 @@ impl Passage {
                     let weight = if self.terminal { 1. - share } else { 1. };
                     jet.step(v, q, weight, &mut self.rng);
                 }
+            }
+        }
+        if self.burst_env > 1e-5 {
+            let decay = exp(-self.step / 0.0038);
+            self.burst_env *= decay;
+            let w = self.burst_rng.bipolar() * 1.732;
+            let a_hp = 1. - exp(-2. * PI * 1150. * self.step);
+            let a_lp = 1. - exp(-2. * PI * 7800. * self.step);
+            self.burst_hp += a_hp * (w - self.burst_hp);
+            let hp = w - self.burst_hp;
+            self.burst_lp += a_lp * (hp - self.burst_lp);
+            let dp = 22.0 * self.burst_env * self.burst_lp;
+            for i in 0..N {
+                v[i] += self.burst_face[i] * dp;
             }
         }
         if self.elapsed < self.travel {

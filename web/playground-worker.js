@@ -545,7 +545,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=26", "Moving 3D v26 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=30", "Moving 3D v30 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -597,7 +597,7 @@ async function ensureInverseModel() {
   await ensureSim();
   await ensureNNCore();
   if (!invLoaded) {
-    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=18", "FastInverseV5-TR Conformer (2.66 MB)", nnWasm.load_inverse);
+    await loadModelIntoNN("wasm-models/fastsolver_int8.bin?v=19", "FastInverseV6-TR Conformer (2.66 MB)", nnWasm.load_inverse);
     invLoaded = true;
   }
 }
@@ -606,7 +606,7 @@ async function ensureDivaModels() {
   await ensureTTSModels();
   await ensureInverseModel();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=18", "HD DIVA v18-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=19", "HD DIVA v19-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
     divaLoaded = true;
   }
 }
@@ -760,7 +760,7 @@ self.onmessage = async (ev) => {
     }
 
     if (msg.cmd === "preload") {
-      await ensureTTSModels();
+      await ensureDivaModels();
       postMessage({ type: "ready", id, ttsReady: true, invReady: invLoaded });
       return;
     }
@@ -777,6 +777,7 @@ self.onmessage = async (ev) => {
       const spkInfo = SPEAKER_PRESETS[spkKey] || SPEAKER_PRESETS.jerry;
       const style = String(msg.style || "default").toLowerCase();
       const whisperMode = style === "whisper" || Boolean(msg.whisperMode);
+      const falseFolds = style === "growl" ? 84.0 : (style === "throat" ? 58.0 : 0.0);
       const rate = clamp(Number(msg.rate || 1.0), 0.72, 1.38);
       const foldDelta = Number(msg.foldDelta || 0);
       const tractDelta = Number(msg.tractDelta || 0);
@@ -784,16 +785,15 @@ self.onmessage = async (ev) => {
 
       const { phones, stress, ws, we } = textToAmericanTokens(text, cmuLex);
       const spkIdx = AM_SPK2ID[spkInfo.am_spk] ?? 0;
-      // Use clean default articulation (styleIdx=0) when whisperMode is active so v26 open-glottis
-      // physics drives whisper turbulence cleanly without double-boosting jet controls into a whistle!
-      const styleIdx = whisperMode ? 0 : (AM_STYLE2ID[style] ?? 0);
+      // Use clean default articulation (styleIdx=0) when whisperMode or ventricular FalseFolds is active
+      const styleIdx = (whisperMode || falseFolds > 0) ? 0 : (AM_STYLE2ID[style] ?? 0);
 
       postMessage({
         type: "progress",
         pct: 5,
         stage: quality === "hd"
-          ? "Running HD DIVA v18 (Acoustic + FastInverseV5-TR, WASM SIMD)…"
-          : "Running American Duration + Motor NN (WASM SIMD)…",
+          ? "Running HD DIVA v19-GRPO (Acoustic + FastInverseV6-TR, WASM SIMD)…"
+          : "Running American Duration + Motor v18-GRPO NN (WASM SIMD)…",
       });
       const tNN = performance.now();
 
@@ -820,9 +820,12 @@ self.onmessage = async (ev) => {
       const rawMotor = new Float32Array(new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nOut));
       const nnMs = performance.now() - tNN;
 
-      // 3. Decode + Anatomy + Moving 3D v26 WASM Render
+      // 3. Decode + Anatomy + Moving 3D v30 WASM Render
       const dec = decodeController(rawMotor, T10, allowVel, isSil);
       const adj = applyAnatomyAndWhisper(dec.ctrl, T10, spkInfo.preset, foldDelta, tractDelta, pitchSt, whisperMode);
+      if (falseFolds > 0) {
+        adj.extraBase = { ...(adj.extraBase || {}), FalseFolds: falseFolds };
+      }
       const tSim = performance.now();
       const sim = renderV26InWasm(adj.preset, adj.ctrl, dec.scans, dec.modes, dec.dct, T10, adj.extraBase, whisperMode);
       const renderS = (performance.now() - tSim) / 1000.0;

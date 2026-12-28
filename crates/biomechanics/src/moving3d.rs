@@ -353,6 +353,9 @@ impl MovingField {
         self.passage.resistance = loss.clamp(0., 1.);
         self.passage.jets = jets.clamp(0., 2.);
     }
+    pub fn set_plosive_burst(&mut self, burst: f64) {
+        self.passage.plosive_burst = burst.clamp(0., 2.);
+    }
     /// Pressure-driven expansion of the compliant lining, positive outwards.
     /// Volume in mL, volume velocity in mL/s. The same state is already
     /// subtracted from the air field. This is not an extra airflow exit.
@@ -412,6 +415,8 @@ impl MovingField {
             shape,
             &inv,
             &self.velocity,
+            &self.pressure,
+            &self.elements,
             if self.continuous { count } else { 0 },
         );
         self.op.wake = self.passage.wake_impulse(&inv);

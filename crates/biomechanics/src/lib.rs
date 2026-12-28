@@ -103,6 +103,108 @@ impl Meter {
         }
     }
 }
+/// Coupled nonlinear supraglottal ventricular (false) vocal fold oscillator.
+/// Physically sits above the true folds (~2x tissue mass -> locks into F0/2
+/// period-doubling Kargyraa throat singing at moderate adduction, or aperiodic
+/// rock grit / death metal growl at heavy adduction). Bit-exact inactive at 0%.
+#[derive(Clone, Debug)]
+struct VentricularFolds {
+    x: f64,
+    v: f64,
+    rng: chimera::math::Rng,
+    hp: f64,
+    lp: f64,
+}
+impl Default for VentricularFolds {
+    fn default() -> Self {
+        Self {
+            x: 0.0025,
+            v: 0.,
+            rng: chimera::math::Rng::new(0x9e37_79b9),
+            hp: 0.,
+            lp: 0.,
+        }
+    }
+}
+impl VentricularFolds {
+    /// Advance 1-DOF nonlinear ventricular fold mechanics (SI meters) and return
+    /// `(effective_area_cm2, extra_ventricular_wake_pa)`.
+    #[inline]
+    fn step(
+        &mut self,
+        dt: f64,
+        true_area_cm2: f64,
+        sub_pa: f64,
+        supra_pa: f64,
+        flow_mls: f64,
+        f0_hz: f64,
+        fold_scale: f64,
+        adduction: f64,
+    ) -> (f64, f64) {
+        if adduction <= 1e-6 {
+            self.x = 0.0025;
+            self.v = 0.;
+            self.hp = 0.;
+            self.lp = 0.;
+            return (true_area_cm2, 0.);
+        }
+        // Rest gap closes from ~2.6 mm (abducted) down to ~0.12 mm (heavy growl).
+        let x0 = (0.0026 * (1. - 0.94 * adduction)).max(0.00012);
+        // Ventricular fold natural frequency tracks ~0.50 * f0 (heavy supraglottal mass
+        // naturally locks into subharmonic period-doubling / Kargyraa!).
+        let f_nat = if f0_hz > 55. {
+            (0.50 * f0_hz).clamp(38., 220.)
+        } else {
+            (62. / fold_scale.max(0.5)).clamp(40., 120.)
+        };
+        let omega = 2. * PI * f_nat;
+        let zeta = 0.14 + 0.10 * (1. - adduction);
+        // Glottal pressure pulse drives the ventricular folds outward; Bernoulli suction
+        // pulls them together when constricted.
+        let drop = (sub_pa - supra_pa).clamp(-1500., 3500.);
+        let area_vf_m2 = (2. * self.x.max(0.) * 0.014 * fold_scale).max(1.5e-6);
+        let speed = (flow_mls * 1e-6) / area_vf_m2;
+        let bernoulli = (0.5 * 1.14 * speed * speed).min(drop.abs() * 1.4);
+        let p_eff = 0.42 * drop - 0.55 * bernoulli;
+        // Effective ventricular mass (~0.45 g scaled by fold_scale^3) and exposed area (~0.65 cm²).
+        let force_acc = (p_eff * 6.5e-5 * fold_scale * fold_scale) / (4.5e-4 * fold_scale.powi(3));
+        let disp = self.x - x0;
+        let mut acc = -omega * omega * disp * (1. + 6.0e4 * disp * disp)
+            - 2. * zeta * omega * self.v
+            + force_acc * (0.35 + 1.15 * adduction);
+        // Viscoelastic medial collision wall when ventricular folds slap shut (x < 0).
+        if self.x < 0. {
+            acc += -4.5 * omega * omega * self.x - 1.4 * omega * self.v;
+        }
+        self.v = (self.v + dt * acc).clamp(-4.0, 4.0);
+        self.x = (self.x + dt * self.v).clamp(-0.0012, 0.006);
+        // Effective orifice area of true glottis and ventricular constriction in series:
+        // 1/A_eff^2 = 1/A_true^2 + 1/A_vf^2.
+        let vf_area_cm2 = (2. * self.x.max(0.00004) * 1.4 * fold_scale * 1e2)
+            + 0.012 * (1. - adduction).max(0.);
+        let eff_area = if true_area_cm2 > 1e-6 {
+            let inv2 = 1. / (true_area_cm2 * true_area_cm2)
+                + (adduction * adduction) / (vf_area_cm2 * vf_area_cm2);
+            1. / inv2.sqrt()
+        } else {
+            true_area_cm2
+        };
+        // Broadband ventricular shear grit (420 - 3600 Hz) proportional to flow & adduction.
+        let w = self.rng.bipolar() * 1.732;
+        let a_hp = 1. - exp(-2. * PI * 420. * dt);
+        let a_lp = 1. - exp(-2. * PI * 3600. * dt);
+        self.hp += a_hp * (w - self.hp);
+        self.lp += a_lp * ((w - self.hp) - self.lp);
+        let shear = if flow_mls > 15. && drop > 25. {
+            let narrow = (0.14 / vf_area_cm2.max(0.02)).clamp(0.2, 3.0);
+            adduction * adduction * 0.065 * drop.min(1800.) * narrow * self.lp
+        } else {
+            0.
+        };
+        (eff_area, shear)
+    }
+}
+
 pub struct Voice {
     pub controls: Controls,
     filtered: Controls,
@@ -141,6 +243,7 @@ pub struct Voice {
     dc_k: f64,
     dc_prev: f64,
     glottal_return: f64,
+    ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
     pub seconds: f64,
@@ -246,6 +349,7 @@ impl Voice {
             dc_prev: 0.,
             dc_k: exp(-2. * PI * 30. / rate),
             glottal_return: 0.,
+            ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
             bronchial_flow: [0.; 5],
@@ -601,6 +705,7 @@ impl Voice {
             self.shape.tract_scale = c.fraction(TractScale);
             self.shape.artic_speed = c.fraction(ArticSpeed);
             self.shape.jet_clarity = c.fraction(JetClarity);
+            self.shape.plosive_burst = c.fraction(PlosiveBurst);
             self.shape.deform_guided(
                 &self.mouth,
                 &self.tongue,
@@ -609,6 +714,7 @@ impl Voice {
             );
             if let Some(project) = &mut self.spatial {
                 project.set_damping(c.fraction(TractDamping));
+                project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
                 project.set_jets(
                     c.fraction(ConstrictionLoss),
@@ -694,7 +800,7 @@ impl Voice {
                 );
                 let raw_area = self.folds.step(dt, net.sub(), net.supra());
                 let chink_area = self.filtered.fraction(GlottalChink) * 0.06;
-                let area = if self.filtered[ReturnPhase] > 0. {
+                let base_area = if self.filtered[ReturnPhase] > 0. {
                     let tau = self.filtered[ReturnPhase] * 1e-6;
                     let alpha = 1. - exp(-dt / tau);
                     // Compliant mucosal zipping rounds abrupt glottal closure (Fant LF T_a)
@@ -708,6 +814,21 @@ impl Voice {
                 } else {
                     self.glottal_return = raw_area;
                     raw_area + chink_area
+                };
+                let vf_drive = self.filtered.fraction(FalseFolds);
+                let (area, vf_wake) = if vf_drive > 1e-6 {
+                    self.ventricular.step(
+                        dt,
+                        base_area,
+                        net.sub(),
+                        net.supra(),
+                        net.flow(),
+                        self.meter.f0,
+                        self.folds.scale,
+                        vf_drive,
+                    )
+                } else {
+                    (base_area, 0.)
                 };
                 net.net.set_slit_geometry(
                     net.glottis,
@@ -738,7 +859,7 @@ impl Voice {
                             * net.net.noise_scale,
                         self.filtered.fraction(JetClarity),
                         chink_area,
-                    );
+                    ) + vf_wake;
                     let cavity_oral =
                         project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
                             * self.fs;
@@ -1184,6 +1305,113 @@ mod return_phase_tests {
             "puckered /u/ should be acoustically darker/lower-formant than spread lips: puck={} wide={}",
             bright(&bp),
             bright(&bw)
+        );
+    }
+
+    #[test]
+    fn ventricular_false_folds_are_bit_exact_at_zero_and_active_above_zero() {
+        let mut c0 = Controls::default();
+        c0.set(FoldLayers, 2.);
+        c0.set(Scan, 1.);
+        c0.set(Support, 8.5);
+        c0.set(JetClarity, 175.);
+        c0.set(JetWake, 100.);
+        c0.set(JetGlottis, 18.);
+        let mut c_vf = c0.clone();
+        c_vf.set(FalseFolds, 70.);
+
+        let mut v0a = Voice::new(48000., Solver::Spatial, c0.clone());
+        let mut v0b = Voice::new(48000., Solver::Spatial, c0);
+        let mut vvf = Voice::new(48000., Solver::Spatial, c_vf);
+        v0a.preview();
+        v0b.preview();
+        vvf.preview();
+        let mut b0a = vec![0f32; 9600];
+        let mut b0b = vec![0f32; 9600];
+        let mut bvf = vec![0f32; 9600];
+        v0a.render(&mut b0a);
+        v0b.render(&mut b0b);
+        vvf.render(&mut bvf);
+        assert_eq!(b0a, b0b, "FalseFolds=0 must be deterministic and bit-exact");
+        assert!(bvf.iter().all(|x| x.is_finite()));
+        let diff: f64 = b0a[2400..]
+            .iter()
+            .zip(&bvf[2400..])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 7200.;
+        assert!(diff > 1e-3, "FalseFolds=70% produced too little modulation: diff={diff}");
+    }
+
+    #[test]
+    fn plosive_burst_stays_silent_on_vowels_and_fires_on_stop_release() {
+        // 1) On a steady open vowel /a/, PlosiveBurst=100% must NOT alter the waveform
+        // (zero false firing on vowels!).
+        let mut cv0 = Controls::default();
+        cv0.set(FoldLayers, 2.);
+        cv0.set(Scan, 1.);
+        cv0.set(Support, 8.);
+        cv0.set(ConstrictionLoss, 100.);
+        cv0.set(JetMouth, 40.);
+        cv0.set(JetClarity, 175.);
+        let mut cv1 = cv0.clone();
+        cv1.set(PlosiveBurst, 100.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, cv0);
+        let mut v1 = Voice::new(48000., Solver::Spatial, cv1);
+        v0.preview();
+        v1.preview();
+        let mut b0 = vec![0f32; 7200];
+        let mut b1 = vec![0f32; 7200];
+        v0.render(&mut b0);
+        v1.render(&mut b1);
+        let max_v_diff = b0
+            .iter()
+            .zip(&b1)
+            .map(|(&a, &b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_v_diff < 1e-5,
+            "PlosiveBurst should not falsely fire on an open steady vowel: max_diff={max_v_diff}"
+        );
+
+        // 2) On a closed bilabial seal (LipGap=-22) that snaps open (LipGap=+12),
+        // PlosiveBurst=100% must fire a finite, crisp transient difference at release.
+        let mut cs0 = Controls::default();
+        cs0.set(FoldLayers, 2.);
+        cs0.set(Scan, 1.);
+        cs0.set(Support, 9.5);
+        cs0.set(ConstrictionLoss, 100.);
+        cs0.set(JetMouth, 40.);
+        cs0.set(JetClarity, 175.);
+        cs0.set(LipGap, -22.);
+        let mut cs1 = cs0.clone();
+        cs1.set(PlosiveBurst, 100.);
+
+        let mut vs0 = Voice::new(48000., Solver::Spatial, cs0);
+        let mut vs1 = Voice::new(48000., Solver::Spatial, cs1);
+        vs0.preview();
+        vs1.preview();
+        let mut hold0 = vec![0f32; 4800];
+        let mut hold1 = vec![0f32; 4800];
+        vs0.render(&mut hold0);
+        vs1.render(&mut hold1);
+        vs0.controls.set(LipGap, 12.);
+        vs1.controls.set(LipGap, 12.);
+        let mut rel0 = vec![0f32; 4800];
+        let mut rel1 = vec![0f32; 4800];
+        vs0.render(&mut rel0);
+        vs1.render(&mut rel1);
+        assert!(rel1.iter().all(|x| x.is_finite()));
+        let rel_diff: f64 = rel0
+            .iter()
+            .zip(&rel1)
+            .map(|(&a, &b)| ((a - b) as f64).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        assert!(
+            rel_diff > 1e-3,
+            "PlosiveBurst should inject an audible stop-release transient: rel_diff={rel_diff}"
         );
     }
 }

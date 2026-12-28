@@ -728,6 +728,8 @@
             <option value="sad">Soft</option>
             <option value="confused">Curious</option>
             <option value="whisper">Pure Whisper</option>
+            <option value="throat">Throat Singing</option>
+            <option value="growl">Ventricular Growl</option>
           </select>
           <button id="tts-go" class="btn-primary" type="button">Speak</button>
         </div>
@@ -739,11 +741,11 @@
             <button class="chip" data-text="Shh, listen closely. Every whisper here is pure turbulent air rushing past open vocal folds." data-spk="talia" data-style="whisper">Pure Whisper</button>
             <button class="chip" data-text="Who knew two cool blue moons moved so smoothly through the room?" data-spk="talia" data-style="default">"Ooh" Lip Pucker</button>
             <button class="chip" data-text="Welcome to Glassvoice. Let's make the vocal folds twenty millimeters long." data-spk="thomas_bass" data-style="default" data-fold="2.2" data-tract="6">Giant Bass</button>
-            <button class="chip" data-text="She sells shiny seashells smoothly by the sunny seashore." data-spk="elisabeth" data-style="happy">Sibilants</button>
+            <button class="chip" data-text="Listen to the false vocal folds vibrating right above the glottis." data-spk="thomas" data-style="throat">Throat Growl</button>
           </div>
           <div class="glass-pill-group" id="tts-quality-pills" role="group" aria-label="Neural model quality" style="background:rgba(255,255,255,0.04); padding:3px;">
-            <button type="button" class="view-pill active" data-quality="fast" title="3.2 MB v18-GRPO direct motor network (instant, 27.0% Pure TTS WER / 16.2% CER)">Fast 3.2 MB</button>
-            <button type="button" class="view-pill" data-quality="hd" title="9.7 MB HD DIVA v18-GRPO Acoustic + FastInverseV5-TR cascade (0.363 eSTOI / 22.4% non-whisper WER / 10.4% CER)">HD DIVA</button>
+            <button type="button" class="view-pill active" data-quality="hd" title="9.7 MB HD DIVA v19-GRPO + FastInverseV6-TR (23.3% Pure TTS WER / 9.2% non-whisper CER)">HD DIVA v19</button>
+            <button type="button" class="view-pill" data-quality="fast" title="3.2 MB v18-GRPO direct motor network (instant, 27.0% Pure TTS WER / 16.2% CER)">Fast 3.2 MB</button>
           </div>
         </div>
 
@@ -983,11 +985,11 @@
       </div>
       <div class="featured-video">
         <video controls playsinline preload="metadata">
-          <source src="x-launch/01_hero_hook_glassvoice.mp4?v=18" type="video/mp4" />
+          <source src="x-launch/01_hero_hook_glassvoice.mp4?v=19" type="video/mp4" />
         </video>
         <div class="vid-body">
-          <h3>Holiday Duets, Exploded 83-Muscle Yodel, 0.819 eSTOI 3D Physics, v18-GRPO TTS &amp; Beatboxing</h3>
-          <p>Everything generated from simulated lungs, 2-layer vocal folds, 83 anatomical muscles, and a 3D MRI vocal tract at 48 kHz.</p>
+          <h3>Holiday Duets, Exploded 83-Muscle Yodel, 0.819 eSTOI 3D Physics, v19-GRPO TTS &amp; Beatboxing</h3>
+          <p>Everything generated from simulated lungs, 2-layer + ventricular vocal folds, 83 anatomical muscles, and a 3D MRI vocal tract at 48 kHz.</p>
         </div>
       </div>
 
@@ -1048,21 +1050,21 @@
 
         <div class="vid-card">
           <video controls playsinline preload="metadata">
-            <source src="x-launch/04_vocal_tricks_morph_whisper.mp4?v=16" type="video/mp4" />
+            <source src="x-launch/04_vocal_tricks_morph_whisper.mp4?v=19" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <h3>0-Step FastInverseV5-TR Body Morph &amp; Physical Whisper</h3>
-            <p>2.7 MB browser Conformer recovers 100 Hz muscles in 83 ms (0.722 eSTOI / 8.1% non-whisper CER) and replays through matched, giant bass, soprano, and whisper bodies.</p>
+            <h3>0-Step FastInverseV6-TR Body Morph &amp; Physical Whisper</h3>
+            <p>2.7 MB browser Conformer recovers 100 Hz muscles in 83 ms (0.734 eSTOI / 6.4% non-whisper CER) and replays through matched, giant bass, soprano, and whisper bodies.</p>
           </div>
         </div>
 
         <div class="vid-card">
           <video controls playsinline preload="metadata">
-            <source src="x-launch/06_american_tts_v14_browser.mp4?v=18" type="video/mp4" />
+            <source src="x-launch/06_american_tts_v14_browser.mp4?v=19" type="video/mp4" />
           </video>
           <div class="vid-body">
-            <h3>Pure American Text-to-Speech (v18-GRPO · TR-SAPI + Real-Sim RL)</h3>
-            <p>3.2 MB MotorV18-GRPO (27.0% Pure TTS WER) and 9.7 MB HD DIVA v18-GRPO (22.4% non-whisper WER / 10.4% CER) distilled from 0.819 eSTOI TR-SAPI real-sim trajectories.</p>
+            <h3>Pure American Text-to-Speech (v19-GRPO · Word-Aligned Real-Sim RL)</h3>
+            <p>9.7 MB HD DIVA v19-GRPO (23.3% Pure TTS WER / 9.2% non-whisper CER / 45.2% whisper WER) and 3.2 MB Fast Motor (27.0% Pure WER) on a 0.819 eSTOI 3D physics tract.</p>
           </div>
         </div>
 
@@ -1077,26 +1079,26 @@
         </div>
 
         <div class="vid-card">
-          <img src="media/card_pareto_frontier.png?v=18" alt="Speech Quality vs. Model Size chart" />
+          <img src="media/card_pareto_frontier.png?v=19" alt="Speech Quality vs. Model Size chart" />
           <div class="vid-body">
             <h3>Speech Quality vs. Model Size</h3>
-            <p>3.5M v18-GRPO motor net (27.0% Pure TTS WER) and 9.7M HD DIVA v18-GRPO on top of a 0.819 eSTOI / 0.870 STOI 3D physics ceiling with zero neural vocoder.</p>
+            <p>9.7M HD DIVA v19-GRPO (23.3% Pure WER / 9.2% nw-CER) and 3.5M Fast Motor (27.0% Pure WER) on top of a 0.819 eSTOI / 0.870 STOI 3D physics ceiling with zero neural vocoder.</p>
           </div>
         </div>
       </div>
 
       <div class="vid-card" style="margin-top:16px;">
-        <img src="media/card_benchmarks.png?v=18" alt="Glassvoice v18 Benchmarks: 0.819 eSTOI TR-SAPI 3D ceiling, 27.0% Pure TTS WER in 3.2 MB" style="max-height:420px;" />
+        <img src="media/card_benchmarks.png?v=19" alt="Glassvoice v19 Benchmarks: 0.819 eSTOI TR-SAPI 3D ceiling, 23.3% Pure TTS WER / 9.2% non-whisper CER" style="max-height:420px;" />
       </div>
     </section>
 
     <footer class="foot">
-      <div><strong>Glassvoice</strong> · 3D physical vocal tract (0.819 eSTOI ceiling) + 3.2 MB v18-GRPO / 9.7 MB HD DIVA · MIT License</div>
+      <div><strong>Glassvoice</strong> · 3D physical vocal tract v30 (0.819 eSTOI ceiling) + v19-GRPO HD DIVA (23.3% Pure WER) · MIT License</div>
       <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
   <script type="module" src="head3d.js?v=2"></script>
-  <script src="playground-app.js?v=20"></script>
+  <script src="playground-app.js?v=21"></script>
 </body>
 </html>
