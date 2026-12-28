@@ -154,9 +154,82 @@ function wordToPhonesStress(word, lex) {
   return fallbackWordG2P(w2);
 }
 
+// Native Inline /IPA/ & [ARPABET] Pronunciation Override Parser (exact match to CMU/KoelLabs IPA)
+const IPA_VOWELS = {
+  "i": "iy", "ɪ": "ih", "eɪ": "ey", "ɛ": "eh", "æ": "ae", "ɑ": "aa",
+  "ɔ": "ao", "oʊ": "ow", "ʊ": "uh", "u": "uw", "ʌ": "ah", "ə": "ah",
+  "ɝ": "er", "aɪ": "ay", "aʊ": "aw", "ɔɪ": "oy",
+};
+const IPA_CONS = {
+  p: "p", b: "b", t: "t", d: "d", k: "k", f: "f", v: "v", s: "s", z: "z",
+  m: "m", n: "n", l: "l", w: "w",
+  "ɡ": "g", "g": "g", "h": "hh", "ɹ": "r", "r": "r", "j": "y",
+  "tʃ": "ch", "dʒ": "jh", "ʃ": "sh", "ʒ": "zh", "θ": "th", "ð": "dh", "ŋ": "ng",
+};
+const IPA_UNITS_RE = new RegExp(
+  [...Object.keys(IPA_VOWELS), ...Object.keys(IPA_CONS), "ˈ", "ˌ"]
+    .sort((a, b) => b.length - a.length)
+    .map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|"),
+  "g"
+);
+
+function parseInlineIPA(rawIpa) {
+  let s = rawIpa.normalize("NFD")
+    .replace(/([nlm])\u0329\1/g, "$1\u0329")
+    .replace(/([nlm])\u0329/g, "ə$1")
+    .replace(/ɐɪ/g, "aɪ").replace(/aː/g, "ɑ").replace(/oɹ/g, "oʊɹ").replace(/ɜɹ/g, "ɝ")
+    .replace(/[ɚɾɫrɒɐg]/g, (ch) => ({ "ɚ": "ɝ", "ɾ": "t", "ɫ": "l", "r": "ɹ", "ɒ": "ɑ", "ɐ": "ə", "g": "ɡ" }[ch] || ch));
+  // Strip combining marks, length marks, tie bars, and syllable dots
+  s = s.replace(/[\u0300-\u036fːˑ.\s]/g, "");
+  const units = s.match(IPA_UNITS_RE) || [];
+  if (!units.length) return [];
+  const out = [];
+  let pending = null;
+  let firstStressable = -1;
+  let hasExplicitPrimary = false;
+  for (const u of units) {
+    if (u === "ˈ") { pending = 1; continue; }
+    if (u === "ˌ") { pending = 2; continue; }
+    if (IPA_VOWELS[u]) {
+      const st = pending !== null ? pending : 0;
+      if (st === 1) hasExplicitPrimary = true;
+      if (firstStressable < 0 && u !== "ə") firstStressable = out.length;
+      out.push([IPA_VOWELS[u], st]);
+      pending = null;
+    } else if (IPA_CONS[u]) {
+      out.push([IPA_CONS[u], 3]);
+    }
+  }
+  if (!hasExplicitPrimary && firstStressable >= 0) out[firstStressable][1] = 1;
+  return out;
+}
+
+function parseInlineArpabet(rawArpa) {
+  const parts = rawArpa.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const out = [];
+  for (const tok of parts) {
+    const m = tok.match(/^([a-z]+)([012])?$/);
+    if (!m) continue;
+    const ph = m[1];
+    if (!(ph in PH2ID) || ph === "sil") continue;
+    const st = m[2] !== undefined ? Number(m[2]) : (VOWELS.has(ph) ? 1 : 3);
+    out.push([ph, st]);
+  }
+  return out;
+}
+
+function shortUtteranceDurScale(nPhones) {
+  // Smooth correction for DurationNet OOD over-lengthening on 1-2 word clips (P < 16).
+  // Zero effect on normal sentences (P >= 16)!
+  if (nPhones >= 16) return 1.0;
+  if (nPhones <= 8) return 0.65;
+  return 0.65 + 0.35 * ((nPhones - 8) / 8.0);
+}
+
 function textToAmericanTokens(text, lex) {
   const clean = text.replace(/\*+/g, "").trim().slice(0, 280);
-  const toks = clean.match(/[A-Za-z']+|[.,!?;:—\-]/g) || [];
+  const toks = clean.match(/\/[^\/\n]+\/|\[[^\]\n]+\]|[A-Za-z']+|[.,!?;:—\-]/g) || [];
   const phones = [], stress = [], ws = [], we = [];
   for (const tok of toks) {
     if (".,!?;:—-".includes(tok)) {
@@ -165,7 +238,16 @@ function textToAmericanTokens(text, lex) {
       }
       continue;
     }
-    const seq = wordToPhonesStress(tok, lex);
+    let seq;
+    if (tok.startsWith("/") && tok.endsWith("/") && tok.length > 2) {
+      seq = parseInlineIPA(tok.slice(1, -1));
+      if (!seq.length) continue;
+    } else if (tok.startsWith("[") && tok.endsWith("]") && tok.length > 2) {
+      seq = parseInlineArpabet(tok.slice(1, -1));
+      if (!seq.length) continue;
+    } else {
+      seq = wordToPhonesStress(tok, lex);
+    }
     for (let k = 0; k < seq.length; k++) {
       phones.push(seq[k][0]);
       stress.push(seq[k][1]);
@@ -588,7 +670,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=18", "Pure American v18-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=20", "Pure American v20-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -606,7 +688,7 @@ async function ensureDivaModels() {
   await ensureTTSModels();
   await ensureInverseModel();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=19", "HD DIVA v19-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=20", "HD DIVA v20-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
     divaLoaded = true;
   }
 }
@@ -767,7 +849,7 @@ self.onmessage = async (ev) => {
 
     if (msg.cmd === "tts") {
       const tAll = performance.now();
-      const quality = msg.quality === "hd" ? "hd" : "fast";
+      const quality = msg.quality === "fast" ? "fast" : "hd";
       if (quality === "hd") await ensureDivaModels();
       else await ensureTTSModels();
       const text = String(msg.text || "").trim();
@@ -792,20 +874,21 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "hd"
-          ? "Running HD DIVA v19-GRPO (Acoustic + FastInverseV6-TR, WASM SIMD)…"
-          : "Running American Duration + Motor v18-GRPO NN (WASM SIMD)…",
+          ? "Running HD DIVA v20-GRPO (Acoustic + FastInverseV6-TR, WASM SIMD)…"
+          : "Running American Duration + Motor v20-GRPO NN (WASM SIMD)…",
       });
       const tNN = performance.now();
 
-      // 1. Duration NN
+      // 1. Duration NN (with smooth short-utterance pacing correction for 1-2 word clips)
       const xd = encodeDurationFeatures(phones, stress, ws, we, spkIdx, styleIdx);
       const xdPtr = nnWasm.alloc_input(xd.length);
       new Float32Array(nnWasm.memory.buffer, xdPtr, xd.length).set(xd);
       const nDur = nnWasm.run_duration(phones.length);
       const logDur = new Float32Array(nnWasm.memory.buffer, nnWasm.out_ptr(), nDur);
+      const shortScale = shortUtteranceDurScale(phones.length);
       const ds = new Float64Array(phones.length);
       for (let k = 0; k < phones.length; k++) {
-        let d = Math.exp(logDur[k]) / rate;
+        let d = (Math.exp(logDur[k]) * shortScale) / rate;
         const ph = phones[k];
         if (ph === "sil") d = clamp(d, 0.08 / rate, 0.28 / rate);
         else d = clamp(d, 0.024 / rate, 0.50 / rate);
