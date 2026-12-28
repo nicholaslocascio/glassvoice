@@ -154,7 +154,8 @@ impl Palate {
         let steps = 4;
         let h = dt / (steps as f64);
         let rest = if muscles { 5.4 } else { 0. };
-        let kappa = if muscles { 10.5 } else { 58. };
+        let speed = c.fraction(ArticSpeed).max(1.);
+        let kappa = if muscles { 10.5 } else { 58. * speed * speed };
         for _ in 0..steps {
             for (i, x) in [&mut self.bow, &mut self.wall, &mut self.pad]
                 .into_iter()

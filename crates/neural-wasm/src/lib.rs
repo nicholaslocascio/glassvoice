@@ -1293,6 +1293,7 @@ struct State {
     dur: Option<DurationModel>,
     motor: Option<MotorModel>,
     diva: Option<MotorModel>,
+    diva_inv: Option<InverseModel>,
     inv: Option<InverseModel>,
     refine: Option<MotorModel>,
     bytes_buf: Vec<u8>,
@@ -1307,6 +1308,7 @@ thread_local! {
         dur: None,
         motor: None,
         diva: None,
+        diva_inv: None,
         inv: None,
         refine: None,
         bytes_buf: Vec::new(),
@@ -1363,6 +1365,17 @@ pub extern "C" fn load_diva(len: usize) -> i32 {
         let mut st = s.borrow_mut();
         match MotorModel::load(&st.bytes_buf[..len]) {
             Ok(m) => { st.diva = Some(m); 1 }
+            Err(_) => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn load_diva_inv(len: usize) -> i32 {
+    STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        match InverseModel::load(&st.bytes_buf[..len]) {
+            Ok(m) => { st.diva_inv = Some(m); 1 }
             Err(_) => 0,
         }
     })
@@ -1449,7 +1462,7 @@ pub extern "C" fn run_diva(t_len: usize) -> usize {
         let mut st = s.borrow_mut();
         let (ctrl, spk) = {
             let Some(d) = st.diva.as_ref() else { return 0; };
-            let Some(inv) = st.inv.as_ref() else { return 0; };
+            let Some(inv) = st.diva_inv.as_ref().or(st.inv.as_ref()) else { return 0; };
             let ac_norm = d.forward(&st.in_buf[..t_len * d.in_dim], t_len);
             inv.forward(&ac_norm, t_len)
         };

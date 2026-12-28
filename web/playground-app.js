@@ -283,13 +283,13 @@
     if (e.key === "Enter") { e.preventDefault(); runTTS(); }
   });
 
-  let ttsQuality = "studio";
+  let ttsQuality = "hd";
   const qualityPills = $("tts-quality-pills");
   if (qualityPills) {
     qualityPills.querySelectorAll(".view-pill").forEach((pill) => {
       pill.addEventListener("click", () => {
         const q = pill.dataset.quality;
-        ttsQuality = q === "fast" ? "fast" : (q === "hd" ? "hd" : "studio");
+        ttsQuality = q === "fast" ? "fast" : (q === "studio" ? "studio" : "hd");
         qualityPills.querySelectorAll(".view-pill").forEach((b) => b.classList.toggle("active", b === pill));
       });
     });
@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "HD + Studio" : (res.quality === "hd" ? "Pure 3D Physics" : "Fast 3.2 MB");
+        const qTag = res.quality === "studio" ? "Pure 3D + Studio" : (res.quality === "hd" ? "Pure 3D v24" : "Fast 3.2 MB");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;

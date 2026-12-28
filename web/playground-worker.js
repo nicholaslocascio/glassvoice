@@ -71,6 +71,7 @@ const V12_BASE = {
   Asymmetry: 0, IncisorJet: 25, FoldStiffness: 78, FoldBulk: 106, TractScale: 89,
   ArticSpeed: 155, TractDamping: 7, FoldDamping: 0, JetClarity: 175,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
+  PlosiveBurst: 65,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -615,6 +616,7 @@ let nnWasm = null;
 let durLoaded = false;
 let motorLoaded = false;
 let divaLoaded = false;
+let divaInvLoaded = false;
 let invLoaded = false;
 let refineLoaded = false;
 let cmuLex = null;
@@ -628,7 +630,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=30", "Moving 3D v30 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=32", "Moving 3D v32 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -643,7 +645,7 @@ async function ensureSim() {
 
 async function ensureNNCore() {
   if (nnWasm) return;
-  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=3", "SIMD neural WASM engine");
+  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=4", "SIMD neural WASM engine");
   const inst = await WebAssembly.instantiate(bytes, {});
   nnWasm = inst.instance.exports;
 }
@@ -687,10 +689,13 @@ async function ensureInverseModel() {
 
 async function ensureDivaModels() {
   await ensureTTSModels();
-  await ensureInverseModel();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=20", "HD DIVA v20-GRPO Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=24", "Pure 3D v24 Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
     divaLoaded = true;
+  }
+  if (!divaInvLoaded) {
+    await loadModelIntoNN("wasm-models/diva_inv_v24_int8.bin?v=24", "Pure 3D v24 Muscle Decoder (2.66 MB)", nnWasm.load_diva_inv);
+    divaInvLoaded = true;
   }
 }
 
@@ -869,14 +874,14 @@ self.onmessage = async (ev) => {
     }
 
     if (msg.cmd === "preload") {
-      await ensureStudioModels();
-      postMessage({ type: "ready", id, ttsReady: true, invReady: invLoaded, refineReady: refineLoaded });
+      await ensureDivaModels();
+      postMessage({ type: "ready", id, ttsReady: true, invReady: divaInvLoaded, refineReady: refineLoaded });
       return;
     }
 
     if (msg.cmd === "tts") {
       const tAll = performance.now();
-      const quality = msg.quality === "fast" ? "fast" : (msg.quality === "hd" ? "hd" : "studio");
+      const quality = msg.quality === "fast" ? "fast" : (msg.quality === "studio" ? "studio" : "hd");
       if (quality === "studio") await ensureStudioModels();
       else if (quality === "hd") await ensureDivaModels();
       else await ensureTTSModels();
@@ -902,9 +907,9 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running HD DIVA v20 + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v24 + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D HD DIVA v20-GRPO (Zero-Vocoder WASM SIMD)…"
+            ? "Running Pure 3D v24 (100% Zero-Vocoder 3D Physics · WASM SIMD)…"
             : "Running Fast 3.2 MB v20-GRPO Motor NN (WASM SIMD)…"),
       });
       const tNN = performance.now();

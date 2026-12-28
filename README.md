@@ -1,9 +1,9 @@
 # Glassvoice
 
-**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles (`0.819 eSTOI / 0.870 STOI` physics ceiling, including coupled ventricular false vocal folds for throat singing & growl), offering three 100% in-browser Rust + WebAssembly modes with native inline `/IPA/` pronunciation control:**
-- **`HD + Studio` (default, 3D Physics + `4.5 MB` `v23c` complex-STFT physics-residual sharpener):** **`13.8%` non-whisper WER / `7.2%` CER / `10.3%` `val32` PFER / `72.4%` unseen `xlsr53` Overrides / `27.8%` Official PhonBench PFER (`22.8%` `xlsr300m`)** — preserves 100% of the live 48 kHz 3D vocal-tract simulation while sharpening consonant bursts and formant clarity.
-- **`Pure 3D` (zero neural audio post-filter, `9.7 MB` HD DIVA `v20-GRPO` cascade):** **`16.5%` non-whisper Pure TTS WER / `9.2%` CER / `12.7%` `val32` PFER / `68.8%–72.4%` Overrides / `29.8%–31.2%` PhonBench PFER**.
-- **`Fast 3.2 MB` (zero neural audio post-filter, `3.2 MB` direct motor `v20-GRPO`):** **`18.9%` non-whisper WER / `10.4%` CER / `31.0%` PhonBench PFER**.
+**A 3D anatomically accurate physical simulation of the human vocal tract controlled by muscles (`v32` Moving 3D PDE with place-specific stop bursts, dual-constriction airflow, `ArticSpeed`-coupled velum/VOT agility, smooth mucosal return phase, and coupled ventricular false vocal folds), offering three 100% in-browser Rust + WebAssembly modes with native inline `/IPA/` pronunciation control:**
+- **`Pure 3D v24` (default — 100% ZERO neural vocoder, ZERO neural audio post-filter; `9.7 MB` differentiable-physics motor cascade into `live-sim.wasm` `v32`):** **`12.6%` non-whisper WER / `4.19%` CER / `7.60%` unseen `xlsr53` `val32` PFER (within `0.37 pts` of the `7.23%` real-human floor!) / `16.86%` Official 247-word PhonBench PFER (`-14.3 pts` vs `v20-GRPO`!) / `11.95%` Brands/OOV PFER / `75.6%` unseen `xlsr53` Overrides (`79.1%` `lv60`)** — every 48 kHz sample emerges purely from the live 3D vocal-tract PDE!
+- **`Pure 3D + Studio` (optional `4.5 MB` `v23c` complex-STFT residual sharpener):** adds optional studio spectral polish on top of live 48 kHz 3D physics.
+- **`Fast 3.2 MB` (zero neural audio post-filter, `3.2 MB` direct motor `v20-GRPO`):** instant lightweight Pure 3D mode (`18.9%` nw-WER / `10.4%` CER).
 
 - **Live In-Browser Playground:** [glassvoice.pages.dev](https://glassvoice.pages.dev) (zero server, zero GPU)
 - **Model Weights & 3D Demos:** [huggingface.co/nicholaslocascio/glassvoice](https://huggingface.co/nicholaslocascio/glassvoice)
@@ -26,13 +26,14 @@ Because 3D biomechanics already models airflow, vocal-fold vibration, oral/nasal
 
 | Component | Parameters | Browser `int8` Size (in Git) | FP32 Size (Hugging Face) | Correlation vs. FP32 |
 |---|---:|---:|---:|---:|
+| **Pure 3D v24 Acoustic Conformer** (`diva_hd_int8.bin`, default Pure 3D) | 7.19M | **7.0 MB** | 27.5 MB | `0.999936` (cascade) |
+| **Pure 3D v24 Muscle Decoder** (`diva_inv_v24_int8.bin`, default Pure 3D) | 2.71M | **2.7 MB** | 10.3 MB | `0.999936` (cascade) |
 | **American TTS Motor Network v20-GRPO** (`v14_american_int8.bin`, Fast 3.2 MB) | 3.22M | **3.2 MB** | 12.3 MB | `0.999940` |
-| **HD DIVA Acoustic Conformer v20-GRPO** (`diva_hd_int8.bin`, Pure 3D HD) | 7.19M | **7.0 MB** | 27.5 MB | `0.999876` |
-| **Studio Physics-Residual Sharpener v23c** (`phys_refine_int8.bin`, optional HD + Studio) | 4.65M | **4.5 MB** | 18.6 MB | `0.999996` |
+| **Studio Physics-Residual Sharpener v23c** (`phys_refine_int8.bin`, optional) | 4.65M | **4.5 MB** | 18.6 MB | `0.999996` |
 | **American Duration Network v15** (`v14_duration_int8.bin`) | 272K | **282 KB** | 1.0 MB | `0.999990` |
-| **FastInverseV6-TR Browser Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.3 MB | `0.999947` |
-| **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **119 KB** | - | Exact SIMD |
-| **3D Physical Vocal-Tract Engine v30** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
+| **FastInverseV6-TR Voice Morph Conformer** (`fastsolver_int8.bin`) | 2.71M | **2.7 MB** | 10.3 MB | `0.999947` |
+| **SIMD WASM Neural Runtime** (`chimera-nn.wasm`) | - | **120 KB** | - | Exact SIMD |
+| **3D Physical Vocal-Tract Engine v32** (`live-sim.wasm`) | 3D MRI + PDE | **18.0 MB** | - | Native 48 kHz |
 | **American Lexicon** (`cmudict-us.json`) | 125,924 words | **3.7 MB** | - | Stress-aware |
 
 All browser `int8` weights and WebAssembly binaries are committed directly under [`web/`](./web/) so anyone can clone and run locally with zero setup. Full FP32 PyTorch checkpoints and high-bitrate 1080p 60fps demos are hosted on [Hugging Face](https://huggingface.co/nicholaslocascio/glassvoice).
@@ -65,10 +66,11 @@ Inside the Playground you can:
   - Old v14b (56-min): `0.1788 eSTOI / 0.3708 STOI / 104.9% Aligned WER / 110.7% Pure TTS WER`
   - **`MotorV20-256 + Phoneme-Aligned PanPhon GRPO RL` (3.22M / 3.2 MB Fast browser drop-in):** **`25.0%` Pure TTS WER / `14.2%` CER (`18.9%` non-whisper WER / `10.4%` CER, `-85.7 pts` vs `v14b`!) | `31.0%` Official PhonBench PFER (`xlsr53`, down `-14.2 pts` vs `v14b`'s `45.14%`) | `64.3%` Overrides Acc**
   - **`DIVA_ConfV20_384 + FastInverseV6-TR + Phoneme-Aligned PanPhon GRPO RL` (7.0 MB + 2.7 MB Pure 3D HD, zero neural audio post-filter):** **`22.4%` overall Pure TTS WER (`16.5%` non-whisper WER / `9.18%` single-digit CER / `12.67%` `val32` PFER53, `-88.3 pts` vs `v14b`!) | `68.8%–72.4%` unseen `xlsr53` Overrides Acc | `29.8%–31.2%` Official PhonBench PFER**
-  - **New `HD + Studio v23c` (`HD DIVA v20` 3D physics + `4.5 MB` phase-invariant complex-STFT physics-residual sharpener):** **`20.7%` overall WER (`13.8%` non-whisper WER / `7.22%` CER / `10.32%` `val32` PFER53 — within `3.1 pts` of the `7.23%` real-human floor!) | `72.4%` unseen `xlsr53` Overrides Acc (`+9.0 pts` vs `v14b`) | `18.0%` Brands/OOV PFER | `27.8%` Official PhonBench PFER (`22.8%` on `xlsr300m`, `-16.8 pts` vs `v14b`'s `44.6%`!)**
+  - **New Flagship `Pure 3D v24 + v32` (100% ZERO neural vocoder, ZERO neural audio post-filter — end-to-end differentiable-physics optimization through `PhysForwardV1` into all 66-D muscles!):** **`19.39%` overall WER / `8.12%` overall CER (`12.57%` non-whisper WER / `4.19%` non-whisper CER / `7.60%` unseen `xlsr53` `val32` PFER — within `0.37 pts` of the `7.23%` real-human studio floor!) | `16.86%` Official 247-word PhonBench PFER (`18.81%` `xlsr300m`, `17.00%` `lv60`, `-14.3 pts` vs `v20-GRPO` and `-10.9 pts` vs neural-post-filtered `v23c`!) | `11.95%` Brands/OOV PFER | `75.6%` unseen `xlsr53` Overrides Acc (`79.1%` `lv60`)** *(DAgger Round 2 also reached `9.57%` single-digit nw-WER / `4.17%` CER / `8.50%` Brands PFER!)*
+  - **`HD + Studio v23c` (previous hybrid baseline, `v20` + `4.5 MB` neural STFT sharpener):** `20.7%` overall WER (`13.8%` nw-WER / `7.22%` CER / `10.32%` `val32` PFER53 / `27.8%` PhonBench PFER / `72.4%` Overrides Acc) — now surpassed outright by **100% Pure 3D `v24`**!
 - **Native 48 kHz 3D Speech Physics Ceiling (`TR-SAPI`, real 48 kHz Rust on frozen `am_val32`):** **`0.8186 eSTOI` (`0.8468` non-whisper, `0.6259` whisper) / `0.8703 STOI` / `2.89 dB MR-STFT` / `8.87%` overall CER (`6.76%` non-whisper CER)** — `0.7974` mean across all 8,595 Expresso clips (`p90 = 0.8874`)!
 - **3D Singing Duet Physics (*Baby, It's Cold Outside*):** `0.636` mean eSTOI (`0.730` peak, `7.8-17.3` cents median pitch error) with natural breath-faded note overlaps.
-- **Physics Unit & Integration Tests:** All `92/92` Rust biomechanics tests passing (including `v30` coupled ventricular `FalseFolds` & velocity-triggered `PlosiveBurst`).
+- **Physics Unit & Integration Tests:** All `94/94` Rust biomechanics unit tests passing (including `v32` place-specific bilabial/alveolar/velar `PlosiveBurst`, simultaneous dual-constriction flow loss, `ArticSpeed`-coupled velum/VOT agility, smooth asymmetric mucosal return phase, and `v30` coupled ventricular `FalseFolds`).
 
 ---
 

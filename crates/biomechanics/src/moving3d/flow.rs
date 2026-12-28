@@ -44,11 +44,17 @@ pub(super) struct Passage {
     pub(super) jets: f64,
     pub(super) plosive_burst: f64,
     prev_open: f64,
+    prev_j_oral: usize,
     trapped_pa: f64,
     burst_env: f64,
     burst_face: Vector,
     burst_hp: f64,
+    burst_hp2: f64,
     burst_lp: f64,
+    burst_hp_hz: f64,
+    burst_lp_hz: f64,
+    burst_tau: f64,
+    burst_sharp: bool,
     burst_rng: Rng,
 }
 impl Passage {
@@ -101,11 +107,17 @@ impl Passage {
             jets: 0.,
             plosive_burst: 0.,
             prev_open: 2.0,
+            prev_j_oral: SECTIONS - 1,
             trapped_pa: 0.,
             burst_env: 0.,
             burst_face: ZERO,
             burst_hp: 0.,
+            burst_hp2: 0.,
             burst_lp: 0.,
+            burst_hp_hz: 1150.,
+            burst_lp_hz: 7800.,
+            burst_tau: 0.0038,
+            burst_sharp: false,
             burst_rng: Rng::new(0x7c41_a93d),
         }
     }
@@ -238,6 +250,64 @@ impl Passage {
                 if j >= SECTIONS - 2 || connected {
                     self.boundary = self.loss;
                     self.loss.active = false;
+                    // v32 dual-constriction physics (full-band mode): when the lips narrow
+                    // simultaneously with a separated internal tongue constriction (e.g., /w/,
+                    // /sp/, /sk/, /kt/, labialized /ʃ, ɹ/), keep the internal restriction
+                    // active rather than dropping it behind the lip port.
+                    if shape.jet_clarity > 0. {
+                        let j_int = (7..SECTIONS - 3)
+                            .min_by(|&i, &k| a[i].total_cmp(&a[k]))
+                            .unwrap();
+                        let open_int = a[j_int];
+                        let w_int = self.resistance * (1. - smoothstep(0.18, 0.45, open_int));
+                        let separated = (j_int + 1..=SECTIONS - 2).any(|k| a[k] > 0.35);
+                        let dynamic_int = self.trill.coverage() > 0.
+                            && matches!(self.trill.site, Site::Tongue)
+                            && j_int == 27;
+                        if w_int > 0. && separated && !dynamic_int {
+                            let f_int = self.planes[j_int].flux;
+                            let imp_int = mul(inverse, &f_int).map(|x| x * self.gain);
+                            self.loss = Restriction::new(
+                                f_int,
+                                imp_int,
+                                open_int,
+                                mean[j_int - 1],
+                                mean[j_int + 1],
+                                w_int,
+                                0.05 * shape.length / SECTIONS as f64,
+                            );
+                        }
+                    }
+                } else if shape.jet_clarity > 0. {
+                    // Conversely, if the tightest constriction is internal (e.g. velar/alveolar),
+                    // also keep an independent tight lip constriction at the outlet active.
+                    let j_lip = (SECTIONS - 2..SECTIONS)
+                        .min_by(|&i, &k| a[i].total_cmp(&a[k]))
+                        .unwrap();
+                    let open_lip = a[j_lip];
+                    let w_lip = self.resistance * (1. - smoothstep(0.18, 0.45, open_lip));
+                    let separated = (j + 1..j_lip).any(|k| a[k] > 0.35);
+                    let dynamic_lip = self.trill.coverage() > 0.
+                        && matches!(self.trill.site, Site::Lip);
+                    if w_lip > 0. && separated && !dynamic_lip {
+                        let br = j_lip.min(FACES - 1);
+                        let f_lip = self.planes[br].flux;
+                        let imp_lip = mul(inverse, &f_lip).map(|x| x * self.gain);
+                        let down_lip = if j_lip + 1 == SECTIONS {
+                            f64::INFINITY
+                        } else {
+                            mean[j_lip + 1]
+                        };
+                        self.boundary = Restriction::new(
+                            f_lip,
+                            imp_lip,
+                            open_lip,
+                            mean[j_lip - 1],
+                            down_lip,
+                            w_lip,
+                            0.05 * shape.length / SECTIONS as f64,
+                        );
+                    }
                 }
             }
         }
@@ -276,30 +346,56 @@ impl Passage {
                 .min_by(|&i, &j| a[i].total_cmp(&a[j]))
                 .unwrap();
             let open_oral = a[j_oral];
-            let p_up = dot(&elements[j_oral.saturating_sub(1)].mean, pressure).max(0.);
+            // Measure intraoral pressure built up behind the previously sealed station
+            // BEFORE checking release so even a rapid 5-10 ms stop closure reads its true
+            // trapped pressure and fires at the actual place of release (`prev_j_oral`).
+            if self.prev_open < 0.22 {
+                let p_prev = dot(&elements[self.prev_j_oral.saturating_sub(1)].mean, pressure).max(0.);
+                self.trapped_pa = (self.trapped_pa * 0.55 + p_prev * 0.45).max(p_prev);
+            }
+            let open_at_seal = a[self.prev_j_oral];
             if open_oral < 0.22 {
+                let p_up = dot(&elements[j_oral.saturating_sub(1)].mean, pressure).max(0.);
                 self.trapped_pa = (self.trapped_pa * 0.55 + p_up * 0.45).max(p_up);
             }
             if self.prev_open < 0.22
-                && open_oral > self.prev_open * 1.15
-                && (open_oral - self.prev_open) > 0.015
+                && open_at_seal > self.prev_open * 1.15
+                && (open_at_seal - self.prev_open) > 0.015
                 && self.trapped_pa > 35.
             {
+                let j_rel = self.prev_j_oral;
                 let p_scale = sqrt((self.trapped_pa / 400.).clamp(0.05, 4.0));
-                let rate_scale = ((open_oral - self.prev_open) / 0.16).clamp(0.20, 1.6);
+                let rate_scale = ((open_at_seal - self.prev_open) / 0.16).clamp(0.20, 1.6);
                 let add = self.plosive_burst * p_scale * rate_scale;
                 self.burst_env = (self.burst_env + add).min(2.6);
-                let bf = j_oral.min(FACES - 1);
+                let bf = j_rel.min(FACES - 1);
                 self.burst_face = mul(inverse, &self.planes[bf].flux).map(|x| x * self.gain);
+                // Place-specific anatomical stop-burst acoustics (Stevens 1998):
+                // - Bilabial (j >= 29, /p,b/): diffuse low-mid, brief 2.6 ms transient (no front cavity)
+                // - Alveolar/dental (24..=28, /t,d,tʃ,dʒ/): sharp 2-pole HP high-band front-cavity burst
+                // - Velar/palatal (j < 24, /k,g/): compact mid-band 1.1-4.25 kHz, longer 5.0 ms release
+                let (hp_hz, lp_hz, tau, sharp) = if j_rel >= 29 {
+                    (450., 2600., 0.0026, false)
+                } else if j_rel >= 24 {
+                    (2350., 8800., 0.0042, true)
+                } else {
+                    (1100., 4250., 0.0050, false)
+                };
+                self.burst_hp_hz = hp_hz;
+                self.burst_lp_hz = lp_hz;
+                self.burst_tau = tau;
+                self.burst_sharp = sharp;
                 self.trapped_pa *= 0.25;
             } else if open_oral >= 0.28 {
                 self.trapped_pa *= 0.5;
             }
             self.prev_open = open_oral;
+            self.prev_j_oral = j_oral;
         } else {
             self.burst_env = 0.;
             self.trapped_pa = 0.;
             self.prev_open = 2.0;
+            self.prev_j_oral = SECTIONS - 1;
         }
         self.terminal = n >= 2 && src[1].src == FACES - 1;
         for (k, jet) in self.release.iter_mut().enumerate() {
@@ -374,13 +470,19 @@ impl Passage {
             }
         }
         if self.burst_env > 1e-5 {
-            let decay = exp(-self.step / 0.0038);
+            let decay = exp(-self.step / self.burst_tau);
             self.burst_env *= decay;
             let w = self.burst_rng.bipolar() * 1.732;
-            let a_hp = 1. - exp(-2. * PI * 1150. * self.step);
-            let a_lp = 1. - exp(-2. * PI * 7800. * self.step);
+            let a_hp = 1. - exp(-2. * PI * self.burst_hp_hz * self.step);
+            let a_lp = 1. - exp(-2. * PI * self.burst_lp_hz * self.step);
             self.burst_hp += a_hp * (w - self.burst_hp);
-            let hp = w - self.burst_hp;
+            let hp1 = w - self.burst_hp;
+            let hp = if self.burst_sharp {
+                self.burst_hp2 += a_hp * (hp1 - self.burst_hp2);
+                hp1 - self.burst_hp2
+            } else {
+                hp1
+            };
             self.burst_lp += a_lp * (hp - self.burst_lp);
             let dp = 22.0 * self.burst_env * self.burst_lp;
             for i in 0..N {
@@ -820,5 +922,60 @@ mod tests {
                 assert!(energy(&v) < before && sign * dot(&v, &sense) > 0.);
             }
         }
+    }
+
+    #[test]
+    fn dual_constriction_preserves_both_internal_and_lip_losses() {
+        let mut field = MovingField::new(1, 96000.);
+        let mut shape = Shape::new(1);
+        shape.jet_clarity = 1.0;
+        field.passage.resistance = 1.0;
+        // Separate velar constriction (j=20) and narrow rounded lip (j=31), open between.
+        shape.area[20] = 8.0;
+        shape.area[31] = 5.0;
+        field.deform(&shape, 192);
+        assert!(
+            field.passage.loss.active && field.passage.boundary.active,
+            "expected both internal and lip restrictions active for dual constriction"
+        );
+        // Contiguous lip seal still produces only a single boundary pressure drop.
+        let mut shape2 = Shape::new(1);
+        shape2.jet_clarity = 1.0;
+        shape2.area[29..].copy_from_slice(&[0., 0., 0.]);
+        field.deform(&shape2, 192);
+        assert!(field.passage.boundary.active && !field.passage.loss.active);
+    }
+
+    #[test]
+    fn place_specific_plosive_burst_distinguishes_bilabial_alveolar_velar() {
+        let probe = |j_seal: usize| {
+            let mut field = MovingField::new(1, 96000.);
+            let mut shape = Shape::new(1);
+            field.passage.resistance = 1.0;
+            field.passage.plosive_burst = 1.0;
+            shape.area[j_seal] = 1.0; // 0.01 cm² tight seal
+            field.deform(&shape, 192);
+            for _ in 0..384 {
+                field.step(120., 0.);
+            }
+            // Snap seal open
+            shape.area[j_seal] = 95.0;
+            field.deform(&shape, 192);
+            (
+                field.passage.burst_env,
+                field.passage.burst_hp_hz,
+                field.passage.burst_lp_hz,
+                field.passage.burst_tau,
+                field.passage.burst_sharp,
+            )
+        };
+        let (e_bi, hp_bi, lp_bi, tau_bi, sh_bi) = probe(30);
+        let (e_al, hp_al, lp_al, tau_al, sh_al) = probe(26);
+        let (e_ve, hp_ve, lp_ve, tau_ve, sh_ve) = probe(20);
+        assert!(e_bi > 0.05 && e_al > 0.05 && e_ve > 0.05);
+        assert!(hp_bi < hp_ve && hp_ve < hp_al);
+        assert!(lp_bi < lp_ve && lp_ve < lp_al);
+        assert!(tau_bi < tau_al && tau_al < tau_ve);
+        assert!(!sh_bi && sh_al && !sh_ve);
     }
 }

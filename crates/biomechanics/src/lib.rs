@@ -802,14 +802,15 @@ impl Voice {
                 let chink_area = self.filtered.fraction(GlottalChink) * 0.06;
                 let base_area = if self.filtered[ReturnPhase] > 0. {
                     let tau = self.filtered[ReturnPhase] * 1e-6;
-                    let alpha = 1. - exp(-dt / tau);
-                    // Compliant mucosal zipping rounds abrupt glottal closure (Fant LF T_a)
-                    // while keeping flow continuity between airway and 3D tract exact.
-                    if raw_area < self.glottal_return {
-                        self.glottal_return += alpha * (raw_area - self.glottal_return);
+                    // Asymmetric mucosal zipping (Fant LF): compliant closure follows T_a,
+                    // while gentle opening rounding (0.25 * T_a) removes the artificial
+                    // opening slope-kink buzz while preserving peak dU/dt vocal brightness.
+                    let alpha = if raw_area < self.glottal_return {
+                        1. - exp(-dt / tau)
                     } else {
-                        self.glottal_return = raw_area;
-                    }
+                        1. - exp(-dt / (0.25 * tau).max(dt * 0.5))
+                    };
+                    self.glottal_return += alpha * (raw_area - self.glottal_return);
                     self.glottal_return + chink_area
                 } else {
                     self.glottal_return = raw_area;

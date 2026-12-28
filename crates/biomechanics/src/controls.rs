@@ -201,21 +201,39 @@ impl Controls {
         &self.0
     }
     pub fn follow(&mut self, target: &Self, dt: f64) {
-        use chimera::math::exp;
+        use chimera::math::{exp, sqrt};
         let speed = target.fraction(Key::ArticSpeed).max(1.);
+        let l_speed = sqrt(speed);
         let fast0 = 1. - exp(-dt / 0.018);
         let slow0 = 1. - exp(-dt / 0.036);
         let fast_a = 1. - exp(-(dt * speed) / 0.018);
         let slow_a = 1. - exp(-(dt * speed * speed) / 0.036);
+        // Laryngeal voicing/VOT & turbulence gates scale gently with sqrt(ArticSpeed)
+        // so voiced/voiceless stop & fricative contrasts stay crisp without fold instability.
+        let fast_l = 1. - exp(-(dt * l_speed) / 0.018);
+        let slow_l = 1. - exp(-(dt * speed) / 0.036);
         let lo_a = Key::TongueX as usize;
         let hi_a = Key::AlarLift as usize;
         let lo_m = Key::TractMode1 as usize;
         let hi_m = Key::TractMode6 as usize;
+        let lo_v = Key::CT as usize;
+        let hi_v = Key::PCA as usize;
         for (i, x) in self.0.iter_mut().enumerate() {
             let r = target.0[i];
             let artic = (lo_a..=hi_a).contains(&i) || (lo_m..=hi_m).contains(&i);
+            let voicing_or_jet = (lo_v..=hi_v).contains(&i)
+                || i == Key::Support as usize
+                || i == Key::FoldGap as usize
+                || i == Key::RearGap as usize
+                || i == Key::JetGlottis as usize
+                || i == Key::JetMouth as usize
+                || i == Key::IncisorJet as usize
+                || i == Key::GlottalChink as usize
+                || i == Key::PlosiveBurst as usize;
             let (fast, slow) = if artic {
                 (fast_a, slow_a)
+            } else if voicing_or_jet && speed > 1. {
+                (fast_l, slow_l)
             } else {
                 (fast0, slow0)
             };
