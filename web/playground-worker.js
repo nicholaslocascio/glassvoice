@@ -1,7 +1,7 @@
-/* Chimera 100% In-Browser WebAssembly Synthesis Worker
- * Runs SIMD Rust-WASM neural models (AmericanDurationNet 282 KB + AmericanMotorV14 3.16 MB
- * + FastInverseConformer 2.66 MB) + genuine Moving 3D v26 physical synthesis (live-sim.wasm)
- * completely client-side with ZERO backend server and ZERO neural vocoder! */
+/* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
+ * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v25 56-IPA Cascade 9.7 MB
+ * + Fast 3.2 MB v25 56-IPA Motor + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v32 physical
+ * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
 const RATE = 48000;
@@ -19,14 +19,43 @@ const PHONES_40 = [
   "l", "m", "n", "ng", "ow", "oy", "p", "r", "s", "sh",
   "t", "th", "uh", "uw", "v", "w", "y", "z", "zh",
 ];
-const PH2ID = Object.fromEntries(PHONES_40.map((p, i) => [p, i]));
-const NPHONES = PHONES_40.length; // 40
+const PH2ID_40 = Object.fromEntries(PHONES_40.map((p, i) => [p, i]));
 
-const VOWELS = new Set(["aa", "ae", "ah", "ao", "aw", "ay", "eh", "er", "ey", "ih", "iy", "ow", "oy", "uh", "uw"]);
-const NASALS = new Set(["m", "n", "ng"]);
-const STOPS = new Set(["p", "b", "t", "d", "k", "g", "ch", "jh"]);
+// Native 56-Symbol Full-IPA Inventory (first 40 = exact PHONES_40 + 16 rich English IPA symbols)
+const EXTRA_IPA_16 = [
+  ["ə", "ah"],  // 40: true unstressed schwa (distinct from stressed /ʌ/)
+  ["ɾ", "d"],   // 41: alveolar tap/flap (butter, water, ladder)
+  ["ɒ", "aa"],  // 42: lot vowel (British/learner /ɒ/)
+  ["ɜ", "er"],  // 43: central unrounded /ɜ/
+  ["iː", "iy"], // 44: long tense /iː/
+  ["uː", "uw"], // 45: long tense /uː/
+  ["ɑː", "aa"], // 46: long /ɑː/
+  ["ɔː", "ao"], // 47: long /ɔː/
+  ["l̩", "l"],   // 48: syllabic /l̩/ (bottle, little)
+  ["n̩", "n"],   // 49: syllabic /n̩/ (button)
+  ["m̩", "m"],   // 50: syllabic /m̩/ (rhythm)
+  ["ʔ", "t"],   // 51: glottal stop
+  ["ɫ", "l"],   // 52: dark velarized /ɫ/
+  ["o", "ow"],  // 53: monophthong /o/
+  ["e", "ey"],  // 54: monophthong /e/
+  ["a", "ae"],  // 55: low front /a/
+];
+const PHONES_56 = [...PHONES_40, ...EXTRA_IPA_16.map(([sym]) => sym)];
+const PH2ID = Object.fromEntries(PHONES_56.map((p, i) => [p, i]));
+const PH56_TO_40 = Object.fromEntries([
+  ...PHONES_40.map((p, i) => [p, i]),
+  ...EXTRA_IPA_16.map(([sym, parent]) => [sym, PH2ID_40[parent]]),
+]);
+const NPHONES = PHONES_56.length; // 56
+
+const VOWELS = new Set([
+  "aa", "ae", "ah", "ao", "aw", "ay", "eh", "er", "ey", "ih", "iy", "ow", "oy", "uh", "uw",
+  "ə", "ɒ", "ɜ", "iː", "uː", "ɑː", "ɔː", "o", "e", "a",
+]);
+const NASALS = new Set(["m", "n", "ng", "n̩", "m̩"]);
+const STOPS = new Set(["p", "b", "t", "d", "k", "g", "ch", "jh", "ɾ", "ʔ"]);
 const FRICS = new Set(["f", "v", "th", "dh", "s", "z", "sh", "zh", "hh"]);
-const VOICELESS = new Set(["p", "t", "k", "ch", "f", "th", "s", "sh", "hh"]);
+const VOICELESS = new Set(["p", "t", "k", "ch", "f", "th", "s", "sh", "hh", "ʔ"]);
 const SIBILANTS = new Set(["s", "sh", "z", "zh", "ch", "jh"]);
 
 const AM_SPK2ID = { ex01: 0, ex02: 1, ex03: 2, ex04: 3 };
@@ -66,8 +95,8 @@ const V12_BASE = {
   FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
   StripDetail: 100, ConstrictionLoss: 100, JetGlottis: 18, FoldSize: 18.6,
   FoldLayers: 2, CoverFlow: 100, FoldTaper: 4, BodyLoad: 48, AxialLoss: 22,
-  ContactDamping: 68, JetWake: 100, JetLoad: 0, JetMouth: 18, WallSound: 14,
-  WallLocality: 100, MotorUnits: 0, LarynxVariation: 0, SupportVariation: 0,
+  ContactDamping: 68, JetWake: 100, JetLoad: 5, JetMouth: 18, WallSound: 14,
+  WallLocality: 100, MotorUnits: 18, LarynxVariation: 1.4, SupportVariation: 1.8,
   Asymmetry: 0, IncisorJet: 25, FoldStiffness: 78, FoldBulk: 106, TractScale: 89,
   ArticSpeed: 155, TractDamping: 7, FoldDamping: 0, JetClarity: 175,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
@@ -155,20 +184,25 @@ function wordToPhonesStress(word, lex) {
   return fallbackWordG2P(w2);
 }
 
-// Native Inline /IPA/ & [ARPABET] Pronunciation Override Parser (exact match to CMU/KoelLabs IPA)
-const IPA_VOWELS = {
-  "i": "iy", "ɪ": "ih", "eɪ": "ey", "ɛ": "eh", "æ": "ae", "ɑ": "aa",
-  "ɔ": "ao", "oʊ": "ow", "ʊ": "uh", "u": "uw", "ʌ": "ah", "ə": "ah",
-  "ɝ": "er", "aɪ": "ay", "aʊ": "aw", "ɔɪ": "oy",
+// Native Lossless 56-Symbol Full-IPA & [ARPABET] Pronunciation Override Parser (exact match to v25)
+const IPA_56_VOWELS = {
+  "iː": "iː", "uː": "uː", "ɑː": "ɑː", "ɔː": "ɔː", "ɜː": "er", "ɜ˞": "er", "ɝ": "er", "ɚ": "er",
+  "eɪ": "ey", "oʊ": "ow", "aɪ": "ay", "aʊ": "aw", "ɔɪ": "oy",
+  "i": "iy", "ɪ": "ih", "ɛ": "eh", "æ": "ae", "ɑ": "aa", "ɒ": "ɒ",
+  "ɔ": "ao", "ʊ": "uh", "u": "uw", "ʌ": "ah", "ə": "ə", "ɜ": "ɜ",
+  "o": "o", "e": "e", "a": "a", "ɐ": "ə",
 };
-const IPA_CONS = {
-  p: "p", b: "b", t: "t", d: "d", k: "k", f: "f", v: "v", s: "s", z: "z",
-  m: "m", n: "n", l: "l", w: "w",
-  "ɡ": "g", "g": "g", "h": "hh", "ɹ": "r", "r": "r", "j": "y",
-  "tʃ": "ch", "dʒ": "jh", "ʃ": "sh", "ʒ": "zh", "θ": "th", "ð": "dh", "ŋ": "ng",
+const IPA_56_CONS = {
+  "tʃ": "ch", "dʒ": "jh", "t͡ʃ": "ch", "d͡ʒ": "jh",
+  "l̩": "l̩", "n̩": "n̩", "m̩": "m̩",
+  p: "p", b: "b", t: "t", d: "d", k: "k", g: "g", "ɡ": "g",
+  f: "f", v: "v", "θ": "th", "ð": "dh", s: "s", z: "z",
+  "ʃ": "sh", "ʒ": "zh", h: "hh", m: "m", n: "n", "ŋ": "ng",
+  l: "l", "ɫ": "ɫ", "ɹ": "r", r: "r", w: "w", j: "y",
+  "ɾ": "ɾ", "ʔ": "ʔ",
 };
 const IPA_UNITS_RE = new RegExp(
-  [...Object.keys(IPA_VOWELS), ...Object.keys(IPA_CONS), "ˈ", "ˌ"]
+  [...Object.keys(IPA_56_VOWELS), ...Object.keys(IPA_56_CONS), "ˈ", "ˌ"]
     .sort((a, b) => b.length - a.length)
     .map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|"),
@@ -176,13 +210,10 @@ const IPA_UNITS_RE = new RegExp(
 );
 
 function parseInlineIPA(rawIpa) {
-  let s = rawIpa.normalize("NFD")
-    .replace(/([nlm])\u0329\1/g, "$1\u0329")
-    .replace(/([nlm])\u0329/g, "ə$1")
-    .replace(/ɐɪ/g, "aɪ").replace(/aː/g, "ɑ").replace(/oɹ/g, "oʊɹ").replace(/ɜɹ/g, "ɝ")
-    .replace(/[ɚɾɫrɒɐg]/g, (ch) => ({ "ɚ": "ɝ", "ɾ": "t", "ɫ": "l", "r": "ɹ", "ɒ": "ɑ", "ɐ": "ə", "g": "ɡ" }[ch] || ch));
-  // Strip combining marks, length marks, tie bars, and syllable dots
-  s = s.replace(/[\u0300-\u036fːˑ.\s]/g, "");
+  let s = rawIpa.normalize("NFC")
+    .replace(/l\u0329/g, "l̩").replace(/n\u0329/g, "n̩").replace(/m\u0329/g, "m̩")
+    .replace(/ɜɹ/g, "ɝ").replace(/əɹ/g, "ɚ").replace(/aː/g, "ɑː").replace(/ɐɪ/g, "aɪ")
+    .replace(/[.\s\u0361\u035c]/g, "");
   const units = s.match(IPA_UNITS_RE) || [];
   if (!units.length) return [];
   const out = [];
@@ -192,18 +223,23 @@ function parseInlineIPA(rawIpa) {
   for (const u of units) {
     if (u === "ˈ") { pending = 1; continue; }
     if (u === "ˌ") { pending = 2; continue; }
-    if (IPA_VOWELS[u]) {
+    if (IPA_56_VOWELS[u]) {
+      const ph = IPA_56_VOWELS[u];
       const st = pending !== null ? pending : 0;
       if (st === 1) hasExplicitPrimary = true;
-      if (firstStressable < 0 && u !== "ə") firstStressable = out.length;
-      out.push([IPA_VOWELS[u], st]);
+      if (firstStressable < 0 && ph !== "ə") firstStressable = out.length;
+      out.push([ph, st]);
       pending = null;
-    } else if (IPA_CONS[u]) {
-      out.push([IPA_CONS[u], 3]);
+    } else if (IPA_56_CONS[u]) {
+      out.push([IPA_56_CONS[u], 3]);
     }
   }
   if (!hasExplicitPrimary && firstStressable >= 0) out[firstStressable][1] = 1;
   return out;
+}
+
+function arpaSeqTo56(seq) {
+  return seq.map(([ph, st]) => (ph === "ah" && st === 0 ? ["ə", 0] : [ph, st]));
 }
 
 function parseInlineArpabet(rawArpa) {
@@ -213,9 +249,9 @@ function parseInlineArpabet(rawArpa) {
     const m = tok.match(/^([a-z]+)([012])?$/);
     if (!m) continue;
     const ph = m[1];
-    if (!(ph in PH2ID) || ph === "sil") continue;
+    if (!(ph in PH2ID_40) || ph === "sil") continue;
     const st = m[2] !== undefined ? Number(m[2]) : (VOWELS.has(ph) ? 1 : 3);
-    out.push([ph, st]);
+    out.push(ph === "ah" && st === 0 ? ["ə", 0] : [ph, st]);
   }
   return out;
 }
@@ -247,7 +283,7 @@ function textToAmericanTokens(text, lex) {
       seq = parseInlineArpabet(tok.slice(1, -1));
       if (!seq.length) continue;
     } else {
-      seq = wordToPhonesStress(tok, lex);
+      seq = arpaSeqTo56(wordToPhonesStress(tok, lex));
     }
     for (let k = 0; k < seq.length; k++) {
       phones.push(seq[k][0]);
@@ -278,7 +314,7 @@ function anatVec(preset) {
 
 function encodeDurationFeatures(phones, stress, ws, we, spkIdx, styleIdx) {
   const P = phones.length;
-  const D = 59;
+  const D = NPHONES + 4 + 6 + 4 + 5; // 75 (Native 56-IPA)
   const X = new Float32Array(P * D);
   const logP = Math.log1p(P) / 4.0;
   for (let k = 0; k < P; k++) {
@@ -313,7 +349,7 @@ function encodeAmerican100Hz(phones, stress, ws, we, ds, spkIdx, preset, styleId
   let speechFrames = Math.round(totalS * 100.0);
   if (speechFrames % 2 === 1) speechFrames += 1;
   const T10 = speechFrames + 2 * padFrames;
-  const D = 150;
+  const D = 3 * NPHONES + 4 + 10 + 4 + 6 + 5 + 1; // 198 (Native 56-IPA)
   const X = new Float32Array(T10 * D);
   const allowVel = new Float32Array(T10);
   const isSil = new Float32Array(T10);
@@ -394,6 +430,27 @@ function encodeAmerican100Hz(phones, stress, ws, we, ds, spkIdx, preset, styleId
   }
 
   return { X, T10, allowVel, isSil };
+}
+
+// 40-phone (150-D) projection for optional v23c Studio physics-residual sharpener compatibility
+function projectX56To40(X56, T10) {
+  const D56 = 198, D40 = 150;
+  const X40 = new Float32Array(T10 * D40);
+  const extraParents = EXTRA_IPA_16.map(([, parent]) => PH2ID_40[parent]);
+  for (let i = 0; i < T10; i++) {
+    const b56 = i * D56, b40 = i * D40;
+    for (let slot = 0; slot < 3; slot++) {
+      const s56 = b56 + slot * 56, s40 = b40 + slot * 40;
+      for (let p = 0; p < 40; p++) X40[s40 + p] = X56[s56 + p];
+      for (let k = 0; k < 16; k++) {
+        const v = X56[s56 + 40 + k];
+        if (v !== 0) X40[s40 + extraParents[k]] += v;
+      }
+    }
+    // Tail 30 features (stress 4 + pos 10 + spk 4 + anat 6 + style 5 + act 1) copy verbatim
+    for (let k = 0; k < 30; k++) X40[b40 + 120 + k] = X56[b56 + 168 + k];
+  }
+  return X40;
 }
 
 const sigmoid = (x) => 1.0 / (1.0 + Math.exp(-x));
@@ -524,25 +581,24 @@ function applyAnatomyAndWhisper(ctrl, T, preset, foldDelta = 0, tractDelta = 0, 
   }
   let extraBase = null;
   if (whisperMode) {
+    // Exact match to v25 PhysForwardV2 open-glottis physical whisper regime (WHISPER_EXTRA_BASE)
     extraBase = {
-      FoldDrive: 0.0, FoldGap: 1.85, RearGap: 2.10, FoldDamping: 100.0,
-      FoldStiffness: 122.0, JetClarity: 85.0, JetWake: 100.0, CoverFlow: 100.0,
-      WallSound: 28.0,
+      FoldDrive: 0.0, FoldGap: 0.62, RearGap: 0.88, FoldDamping: 100.0,
+      FoldStiffness: 140.0, JetClarity: 185.0,
     };
     for (let t = 0; t < T; t++) {
       const cb = t * NCTRL;
-      const active = c[cb + 20] > 0.45;
-      c[cb + 20] = clamp(c[cb + 20] * 0.94, 0.0, 11.2);
+      const active = c[cb + 20] > 0.35;
+      c[cb + 17] = Math.min(c[cb + 17], 8.0);   // LCA open
+      c[cb + 18] = Math.min(c[cb + 18], 8.0);   // IA open
+      c[cb + 19] = Math.max(c[cb + 19], 82.0);  // PCA abducted
+      c[cb + 20] = clamp(c[cb + 20] * 0.78, 0.0, 7.5);
       if (active) {
-        c[cb + 22] = clamp(c[cb + 22] * 1.35 + 98.0, 35.0, 210.0);
-        c[cb + 21] = clamp(c[cb + 21] * 1.08 + 18.0, 0.0, 190.0);
-        c[cb + 25] = 92.0; // posterior cartilaginous GlottalChink -> warm F1/F2/F3 whisper shear layer
+        c[cb + 22] = clamp(Math.max(c[cb + 22], 78.0), 0.0, 145.0);
+        c[cb + 25] = clamp(Math.max(c[cb + 25], 28.0), 0.0, 35.0);
       } else {
         c[cb + 25] = 0.0;
       }
-      c[cb + 19] = 85.0;
-      c[cb + 17] = 5.0;
-      c[cb + 18] = 5.0;
     }
   }
   return { ctrl: c, preset: [fsMm, stiff, tsPct, bulk, rp, td], extraBase };
@@ -669,11 +725,11 @@ async function ensureTTSModels() {
     cmuLex = await r.json();
   }
   if (!durLoaded) {
-    await loadModelIntoNN("wasm-models/v14_duration_int8.bin?v=16", "American Duration v15 NN (282 KB)", nnWasm.load_duration);
+    await loadModelIntoNN("wasm-models/v14_duration_int8.bin?v=25", "American Duration v25 56-IPA NN (284 KB)", nnWasm.load_duration);
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=20", "Pure American v20-GRPO Motor NN (3.16 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=25", "Fast 3.2 MB v25 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -690,11 +746,11 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=24", "Pure 3D v24 Acoustic Conformer (6.99 MB)", nnWasm.load_diva);
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=25", "Pure 3D v25 56-IPA Acoustic Conformer (7.01 MB)", nnWasm.load_diva);
     divaLoaded = true;
   }
   if (!divaInvLoaded) {
-    await loadModelIntoNN("wasm-models/diva_inv_v24_int8.bin?v=24", "Pure 3D v24 Muscle Decoder (2.66 MB)", nnWasm.load_diva_inv);
+    await loadModelIntoNN("wasm-models/diva_inv_v24_int8.bin?v=25", "Pure 3D v25 Muscle Decoder (2.66 MB)", nnWasm.load_diva_inv);
     divaInvLoaded = true;
   }
 }
@@ -900,17 +956,17 @@ self.onmessage = async (ev) => {
 
       const { phones, stress, ws, we } = textToAmericanTokens(text, cmuLex);
       const spkIdx = AM_SPK2ID[spkInfo.am_spk] ?? 0;
-      // Use clean default articulation (styleIdx=0) when whisperMode or ventricular FalseFolds is active
-      const styleIdx = (whisperMode || falseFolds > 0) ? 0 : (AM_STYLE2ID[style] ?? 0);
+      // v25 natively trained styleIdx=4 for open-glottis physical whisper!
+      const styleIdx = whisperMode ? 4 : (falseFolds > 0 ? 0 : (AM_STYLE2ID[style] ?? 0));
 
       postMessage({
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v24 + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v25 (56-IPA) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v24 (100% Zero-Vocoder 3D Physics · WASM SIMD)…"
-            : "Running Fast 3.2 MB v20-GRPO Motor NN (WASM SIMD)…"),
+            ? "Running Pure 3D v25 (Native 56-IPA · Zero-Vocoder 3D Physics · WASM SIMD)…"
+            : "Running Fast 3.2 MB v25 (Native 56-IPA · Zero-Vocoder Motor NN · WASM SIMD)…"),
       });
       const tNN = performance.now();
 
@@ -945,7 +1001,8 @@ self.onmessage = async (ev) => {
         adj.extraBase = { ...(adj.extraBase || {}), FalseFolds: falseFolds };
       }
       const tSim = performance.now();
-      const sim = renderV26InWasm(adj.preset, adj.ctrl, dec.scans, dec.modes, dec.dct, T10, adj.extraBase, whisperMode, quality === "studio" ? X : null);
+      const refineX = quality === "studio" ? projectX56To40(X, T10) : null;
+      const sim = renderV26InWasm(adj.preset, adj.ctrl, dec.scans, dec.modes, dec.dct, T10, adj.extraBase, whisperMode, refineX);
       const renderS = (performance.now() - tSim) / 1000.0;
 
       postMessage(

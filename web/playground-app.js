@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=23");
+      worker = new Worker("playground-worker.js?v=25");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "Pure 3D + Studio" : (res.quality === "hd" ? "Pure 3D v24" : "Fast 3.2 MB");
+        const qTag = res.quality === "studio" ? "Pure 3D v25 + Studio" : (res.quality === "hd" ? "Pure 3D v25 (56-IPA)" : "Fast 3.2 MB v25");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;
@@ -439,10 +439,10 @@
     FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
     StripDetail: 100, ConstrictionLoss: 100, FoldLayers: 2, CoverFlow: 100,
     FoldTaper: 4, BodyLoad: 48, AxialLoss: 22, ContactDamping: 68, JetWake: 100,
-    JetLoad: 0, JetMouth: 14, JetGlottis: 14, IncisorJet: 18, WallSound: 14,
-    WallLocality: 100, MotorUnits: 0, LarynxVariation: 0, SupportVariation: 0,
+    JetLoad: 5, JetMouth: 14, JetGlottis: 14, IncisorJet: 18, WallSound: 14,
+    WallLocality: 100, MotorUnits: 18, LarynxVariation: 1.4, SupportVariation: 1.8,
     Asymmetry: 0, FoldBulk: 102, ArticSpeed: 155, TractDamping: 5, FoldDamping: 0,
-    JetClarity: 175, ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
+    JetClarity: 175, ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100, PlosiveBurst: 65,
   };
 
   function computeInstrumentControls() {
@@ -612,7 +612,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=30");
+        const resp = await fetch("live-sim.wasm?v=32");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();
