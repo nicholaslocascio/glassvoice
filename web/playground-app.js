@@ -439,7 +439,7 @@
     FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
     StripDetail: 100, ConstrictionLoss: 100, FoldLayers: 2, CoverFlow: 100,
     FoldTaper: 4, BodyLoad: 48, AxialLoss: 22, ContactDamping: 68, JetWake: 100,
-    JetLoad: 5, JetMouth: 14, JetGlottis: 14, IncisorJet: 18, WallSound: 14,
+    JetLoad: 5, JetMouth: 14, JetGlottis: 14, IncisorJet: 18, WallSound: 45,
     WallLocality: 100, MotorUnits: 18, LarynxVariation: 1.4, SupportVariation: 1.8,
     Asymmetry: 0, FoldBulk: 102, ArticSpeed: 155, TractDamping: 5, FoldDamping: 0,
     JetClarity: 175, ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100, PlosiveBurst: 65,
@@ -612,7 +612,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=40");
+        const resp = await fetch("live-sim.wasm?v=42");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();

@@ -616,7 +616,15 @@ impl Voice {
         let lamina_allom = c.fraction(LaminaAllom).clamp(0., 1.5);
         let histo_shear = lamina_allom
             * (0.35 * chimera::math::smoothstep(14.2, 15.4, c[FoldSize]) - 0.35 * allom);
+        let wa = c.fraction(WhisperAbduct).clamp(0., 1.);
+        let pca_abduct = if wa > 0. {
+            wa * chimera::math::smoothstep(0.74, 0.82, c.fraction(PCA))
+                * (1. - chimera::math::smoothstep(0.08, 0.22, c.fraction(LCA)))
+        } else {
+            0.
+        };
         self.folds.cover_shear = c.fraction(CoverShear) + histo_shear;
+        self.folds.abduct_unload = 0.55 * pca_abduct;
         self.folds.body_load = c.fraction(BodyLoad);
         self.folds.set_convergence(c[FoldTaper]);
         self.folds.exchange = if self.spatial.is_some() {
@@ -748,7 +756,7 @@ impl Voice {
             );
             if let Some(project) = &mut self.spatial {
                 project.set_damping(c.fraction(TractDamping));
-                project.set_formant_damping(c.fraction(FormantDamping));
+                project.set_formant_damping(c.fraction(FormantDamping) * (1. - pca_abduct));
                 project.set_low_formant_damping(c.fraction(LowFormantDamp));
                 project.set_tissue_contrast(c.fraction(TissueContrast));
                 project.set_skull_baffle(c.fraction(SkullBaffle));
@@ -1821,5 +1829,77 @@ mod return_phase_tests {
             f0_0 > 100. && f0_1 > 100. && (f0_1 - f0_0).abs() / f0_0 < 0.05,
             "v37c female subject2 F0 shifted unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
         );
+    }
+
+    #[test]
+    fn v42_whisper_abduct_is_bit_exact_on_modal_and_active_on_pca_abduction() {
+        let mut modal = Controls::default();
+        modal.set(FoldLayers, 2.);
+        modal.set(FoldDrive, 1.);
+        modal.set(Scan, 1.);
+        modal.set(Support, 8.0);
+        modal.set(WallLocality, 100.);
+        modal.set(WallYield, 120.);
+        modal.set(WallSound, 45.);
+        modal.set(StudioBooth, 155.);
+        modal.set(CoverFlow, 100.);
+        modal.set(FormantDamping, 45.);
+        modal.set(JetGlottis, 18.);
+        modal.set(JetWake, 100.);
+        modal.set(JetClarity, 175.);
+        modal.set(PCA, 10.);
+        modal.set(LCA, 80.);
+        modal.set(IA, 85.);
+
+        let mut modal_wa = modal.clone();
+        modal_wa.set(WhisperAbduct, 100.);
+
+        let mut vm0 = Voice::new(48000., Solver::Spatial, modal);
+        let mut vm1 = Voice::new(48000., Solver::Spatial, modal_wa);
+        vm0.preview();
+        vm1.preview();
+        let mut bm0 = vec![0f32; 9600];
+        let mut bm1 = vec![0f32; 9600];
+        vm0.render(&mut bm0);
+        vm1.render(&mut bm1);
+        assert_eq!(bm0, bm1, "WhisperAbduct must be bit-exact on adducted modal speech");
+
+        let mut wh0 = Controls::default();
+        wh0.set(FoldLayers, 2.);
+        wh0.set(FoldDrive, 1.);
+        wh0.set(Scan, 1.);
+        wh0.set(Support, 6.2);
+        wh0.set(WallLocality, 100.);
+        wh0.set(WallYield, 120.);
+        wh0.set(WallSound, 45.);
+        wh0.set(StudioBooth, 155.);
+        wh0.set(CoverFlow, 100.);
+        wh0.set(FormantDamping, 45.);
+        wh0.set(JetGlottis, 95.);
+        wh0.set(JetWake, 100.);
+        wh0.set(JetClarity, 175.);
+        wh0.set(GlottalChink, 32.);
+        wh0.set(PCA, 86.);
+        wh0.set(LCA, 4.);
+        wh0.set(IA, 4.);
+
+        let mut wh1 = wh0.clone();
+        wh1.set(WhisperAbduct, 100.);
+        let mut vw0 = Voice::new(48000., Solver::Spatial, wh0);
+        let mut vw1 = Voice::new(48000., Solver::Spatial, wh1);
+        vw0.preview();
+        vw1.preview();
+        let mut bw0 = vec![0f32; 9600];
+        let mut bw1 = vec![0f32; 9600];
+        vw0.render(&mut bw0);
+        vw1.render(&mut bw1);
+        assert!(bw1.iter().all(|x| x.is_finite()));
+        let diff: f64 = bw0[2400..]
+            .iter()
+            .zip(&bw1[2400..])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 7200.;
+        assert!(diff > 1e-5, "WhisperAbduct had negligible effect during PCA abduction: diff={diff}");
     }
 }

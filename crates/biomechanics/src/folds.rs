@@ -84,6 +84,7 @@ pub struct Folds {
     pub(crate) contact_damping: f64,
     pub(crate) fold_damping: f64,
     pub(crate) cover_shear: f64,
+    pub(crate) abduct_unload: f64,
     pub contact_n: f64,
     /// Signed, lateral air force on one fold at the most recent substep.
     /// Positive opens the slit. Excludes tissue and collision forces.
@@ -123,6 +124,7 @@ impl Default for Folds {
             contact_damping: 0.,
             fold_damping: 0.,
             cover_shear: 0.,
+            abduct_unload: 0.,
             contact_n: 0.,
             air_n: 0.,
             fluid_work_j: 0.,

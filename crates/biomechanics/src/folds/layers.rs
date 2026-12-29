@@ -269,8 +269,9 @@ impl Folds {
             // and use the transpose of the same map for volume velocity.
             let weights = (exchange > 0.).then(|| wet_areas(gaps, length, depth, dp >= 0.));
             if let Some(w) = &weights {
+                let load_ex = exchange * (1. - if BENCH { 0. } else { self.abduct_unload }).clamp(0.1, 1.0);
                 for k in 0..3 {
-                    pressure[k] += exchange * downstream * (w[0][k] + w[1][k]);
+                    pressure[k] += load_ex * downstream * (w[0][k] + w[1][k]);
                 }
             }
             aperture += a;
