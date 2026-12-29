@@ -159,11 +159,14 @@ pub struct MovingField {
     tract_damping: f64,
     formant_damping: f64,
     low_formant_damping: f64,
+    tissue_contrast: f64,
     skull_baffle: f64,
+    mic_proximity: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
     baffle_hi2: f64,
+    sub_hp: f64,
     pf_ctrl: f64,
     pf_scale: f64,
     pf_flow: [f64; 2],
@@ -262,6 +265,12 @@ impl MovingField {
     pub fn set_skull_baffle(&mut self, skull_baffle: f64) {
         self.skull_baffle = skull_baffle.clamp(0., 2.);
     }
+    pub fn set_tissue_contrast(&mut self, tissue_contrast: f64) {
+        self.tissue_contrast = tissue_contrast.clamp(0., 1.5);
+    }
+    pub fn set_mic_proximity(&mut self, mic_proximity: f64) {
+        self.mic_proximity = mic_proximity.clamp(0., 2.);
+    }
     fn refresh_decay(&mut self) {
         self.decay = Self::parameters_damped(
             self.index,
@@ -300,11 +309,14 @@ impl MovingField {
             tract_damping: 0.,
             formant_damping: 0.,
             low_formant_damping: 0.,
+            tissue_contrast: 0.,
             skull_baffle: 0.,
+            mic_proximity: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
             baffle_hi2: 0.,
+            sub_hp: 0.,
             pf_ctrl: 0.,
             pf_scale: 1.,
             pf_flow: [0.; 2],
@@ -522,11 +534,16 @@ impl MovingField {
         self.op.pf_vec = self.elements[5].mean;
         self.op.pf_drive = mul(&inv, &self.op.pf_vec).map(|x| x * g);
         self.op.pf_gain = dot(&self.op.pf_drive, &self.op.pf_vec);
+        let tc_eff = if self.tissue_contrast > 0. {
+            self.tissue_contrast.min(1.5)
+        } else {
+            self.tract_damping.min(1.)
+        };
         self.op.bands.assemble(
             &mut self.surface,
             self.lining.as_ref(),
             shape.wall_locality,
-            self.tract_damping.min(1.),
+            tc_eff,
             &inv,
             g,
             [&self.op.mean_mode, &self.op.outlet],
@@ -788,23 +805,34 @@ impl MovingField {
             // 360 Hz adult-head+torso transition and add a smooth 2nd-order sub-120 Hz
             // free-field dipole rolloff so <300 Hz boom matches human studio (-8.3 dB)
             // without thinning F1 (300-800 Hz). Bit-exact v35/v36 when skull_baffle == 0.
+            let mp = self.mic_proximity.clamp(0., 2.);
             let f_step = if sb > 0. { 520. - 140. * sb.min(1.2) } else { 520. };
             let a_step = 1. - chimera::math::exp(-2. * PI * f_step * self.step);
             self.baffle_lo += a_step * (radiated - self.baffle_lo);
-            let step_depth = (0.45 + 0.16 * sb).clamp(0.45, 0.72);
+            let step_depth = (0.45 + 0.16 * sb + 0.08 * mp).clamp(0.45, 0.72);
             let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
             let f_sub = 82. + 48. * sb.min(1.5);
             let a_sub = 1. - chimera::math::exp(-2. * PI * f_sub * self.step);
             self.baffle_hi += a_sub * (skull_baffled - self.baffle_hi);
             let hp1 = skull_baffled - skull_mix * self.baffle_hi;
-            if sb > 0. {
+            let hp_out = if sb > 0. {
                 let f_sub2 = (90. + 55. * sb).clamp(90., 200.);
                 let a_sub2 = 1. - chimera::math::exp(-2. * PI * f_sub2 * self.step);
                 self.baffle_hi2 += a_sub2 * (hp1 - self.baffle_hi2);
                 hp1 - (skull_mix * sb.min(1.0)) * self.baffle_hi2
             } else {
                 hp1
+            };
+            if mp > 0. {
+                // v38: Sub-fundamental 68 Hz 2nd-order studio pop-filter / far-field rolloff
+                // strictly below male F0 (>= 85 Hz) to tame <100 Hz chest boom without thinning F0.
+                let a_p = 1. - chimera::math::exp(-2. * PI * 68. * self.step);
+                self.sub_hp += a_p * (hp_out - self.sub_hp);
+                hp_out - mp.min(1.0) * self.sub_hp
+            } else {
+                self.sub_hp = hp_out;
+                hp_out
             }
         } else {
             pressure

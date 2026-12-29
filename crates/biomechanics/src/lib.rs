@@ -244,6 +244,8 @@ pub struct Voice {
     dc_prev: f64,
     glottal_return: f64,
     glottal_return2: f64,
+    vena_rng: chimera::math::Rng,
+    vena_state: f64,
     space_buf: Box<[f64; 1024]>,
     space_pos: usize,
     space_lp: f64,
@@ -318,7 +320,9 @@ impl Voice {
             field.set_damping(controls.fraction(TractDamping));
             field.set_formant_damping(controls.fraction(FormantDamping));
             field.set_low_formant_damping(controls.fraction(LowFormantDamp));
+            field.set_tissue_contrast(controls.fraction(TissueContrast));
             field.set_skull_baffle(controls.fraction(SkullBaffle));
+            field.set_mic_proximity(controls.fraction(MicProximity));
             field.allow_motion();
             field
         });
@@ -362,6 +366,8 @@ impl Voice {
             dc_k: exp(-2. * PI * 30. / rate),
             glottal_return: 0.,
             glottal_return2: 0.,
+            vena_rng: chimera::math::Rng::new(0x7a1c_9e35 ^ seed),
+            vena_state: 0.,
             space_buf: Box::new([0.; 1024]),
             space_pos: 0,
             space_lp: 0.,
@@ -739,7 +745,9 @@ impl Voice {
                 project.set_damping(c.fraction(TractDamping));
                 project.set_formant_damping(c.fraction(FormantDamping));
                 project.set_low_formant_damping(c.fraction(LowFormantDamp));
+                project.set_tissue_contrast(c.fraction(TissueContrast));
                 project.set_skull_baffle(c.fraction(SkullBaffle));
+                project.set_mic_proximity(c.fraction(MicProximity));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -858,28 +866,41 @@ impl Voice {
                     let mr = self.filtered.fraction(MucosalRound).clamp(0.0, 2.0);
                     let tau1 = if mr > 0. { tau / (1.0 + 0.45 * mr) } else { tau };
                     // Asymmetric mucosal zipping: compliant closure follows T_a,
-                    // while gentle opening rounding (0.24 * T_a) removes opening slope-kink buzz.
+                    // while gentle opening rounding (0.24 + 0.85 * OpenSmooth) * T_a removes
+                    // opening slope-kink buzz and adds Fant LF inertive pulse right-skewing.
+                    let open_k = 0.24 + 0.85 * self.filtered.fraction(OpenSmooth).clamp(0., 8.);
                     let alpha = if raw_area < self.glottal_return {
                         1. - exp(-dt / tau1)
                     } else {
-                        1. - exp(-dt / (0.24 * tau1).max(dt * 0.5))
+                        1. - exp(-dt / (open_k * tau1).max(dt * 0.5))
                     };
                     self.glottal_return += alpha * (raw_area - self.glottal_return);
-                    if mr > 0. {
+                    let mut smoothed = if mr > 0. {
                         // v37: 2nd-order critically damped closure corner eliminates dA/dt kink
                         // at closure onset without stretching open quotient into <300 Hz boom.
                         let tau2 = (0.45 * mr * tau1).max(dt * 0.5);
                         let alpha2 = if self.glottal_return < self.glottal_return2 {
                             1. - exp(-dt / tau2)
                         } else {
-                            1. - exp(-dt / (0.24 * tau2).max(dt * 0.5))
+                            1. - exp(-dt / (open_k * tau2).max(dt * 0.5))
                         };
                         self.glottal_return2 += alpha2 * (self.glottal_return - self.glottal_return2);
-                        self.glottal_return2 + chink_area
+                        self.glottal_return2
                     } else {
                         self.glottal_return2 = self.glottal_return;
-                        self.glottal_return + chink_area
+                        self.glottal_return
+                    };
+                    let vs = self.filtered.fraction(VenaShimmer).clamp(0., 2.);
+                    if vs > 0. && smoothed > 0.002 && base_chink_frac < 0.40 {
+                        // v38: Cycle-to-cycle turbulent vena-contracta discharge shimmer
+                        // (tau = 6 ms, +/-3.5% at 100%) breaking sterile periodicity in 0-1.5 kHz.
+                        let mem = exp(-dt / 0.006);
+                        self.vena_state = mem * self.vena_state
+                            + chimera::math::sqrt(1. - mem * mem) * self.vena_rng.gauss();
+                        let mod_g = (1. + 0.035 * vs * self.vena_state.clamp(-2.5, 2.5)).clamp(0.82, 1.18);
+                        smoothed *= mod_g;
                     }
+                    smoothed + chink_area
                 } else {
                     self.glottal_return = raw_area;
                     self.glottal_return2 = raw_area;
@@ -900,9 +921,16 @@ impl Voice {
                 } else {
                     (base_area, 0.)
                 };
+                let gi_raw = self.filtered.fraction(GlottalInert).clamp(0., 6.);
+                // Titze (1989/2008): epilaryngeal inertance scales with anatomical laryngeal height
+                // (~25% shorter female epilaryngeal collar via allom_f) and relaxes open during
+                // wide abducted whisper (base_chink_frac >= 0.45), preserving whisper airflow.
+                let gi = gi_raw
+                    * (1. - 0.25 * allom_f)
+                    * (1. - chimera::math::smoothstep(0.30, 0.55, base_chink_frac));
                 net.net.set_slit_geometry(
                     net.glottis,
-                    self.folds.posture.thickness_mm * self.folds.scale * 0.1,
+                    self.folds.posture.thickness_mm * self.folds.scale * 0.1 * (1. + 0.65 * gi),
                     self.folds.hydraulic_width_cm,
                 );
                 // Air filling a widening glottis leaves the adjacent
@@ -944,6 +972,7 @@ impl Voice {
                         self.filtered.fraction(JetClarity),
                         chink_area,
                         chink_sync,
+                        self.filtered.fraction(ModalBreath),
                     ) + vf_wake;
                     let cavity_oral =
                         project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
@@ -1701,6 +1730,12 @@ mod return_phase_tests {
         v37c.set(NasalDamp, 80.);
         v37c.set(StudioBooth, 90.);
         v37c.set(Allometry, 100.);
+        v37c.set(TissueContrast, 100.);
+        v37c.set(OpenSmooth, 80.);
+        v37c.set(ModalBreath, 80.);
+        v37c.set(VenaShimmer, 80.);
+        v37c.set(MicProximity, 80.);
+        v37c.set(GlottalInert, 80.);
 
         let mut v0a = Voice::new(48000., Solver::Spatial, base.clone());
         let mut v0b = Voice::new(48000., Solver::Spatial, base);

@@ -176,6 +176,12 @@ controls! {
     NasalDamp:"Nasal turbinate damping","%",0.,200.,0.,"Passive soft-mucosa nasal-turbinate high-frequency absorption on nostril radiation in Moving 3D while preserving warm 200-1200 Hz nasal murmurs (0% = bit-exact off).";
     StudioBooth:"Studio booth field","%",0.,200.,0.,"Passive 14-tap prime-spaced damped vocal-booth early image-source field (0.75-38.7 ms, 2-pole 3.2 kHz acoustic-foam absorption, zero feedback; 0% = bit-exact off).";
     Allometry:"Larynx-tract allometry","%",0.,100.,0.,"Smooth C1-continuous physiological coupling from vocal-fold length (FoldSize) to female/small-larynx vocal-tract length, T0-proportional return phase, mucosal contact damping, and posterior glottal chink (0% = bit-exact off).";
+    TissueContrast:"Bone-mucosa contrast","%",0.,150.,0.,"Decoupled anatomical wall impedance contrast between bony hard palate/teeth (2.5x) and compliant soft pharynx/cheeks (0.60x) in Moving 3D (0% = legacy TractDamping coupling, bit-exact).";
+    OpenSmooth:"Glottal open rounding","%",0.,800.,0.,"Fant LF smooth glottal-opening transition (dA/dt -> 0 at opening t_o) and inertive pulse right-skewing without dulling closure return phase T_a (0% = bit-exact v37).";
+    ModalBreath:"Modal chink breath","%",0.,200.,0.,"Linear-in-chink F0-synchronous warm 200-1900 Hz modal breathiness gain pulling sterile HNR toward real human voice without >4 kHz hiss (0% = bit-exact v37).";
+    VenaShimmer:"Glottal vena shimmer","%",0.,200.,0.,"Physically grounded cycle-to-cycle (6 ms) turbulent vena-contracta discharge shimmer (+/-2-5%) during voiced flow to break sterile oscillator periodicity (0% = bit-exact off).";
+    MicProximity:"Sub-F0 studio rolloff","%",0.,200.,0.,"True +6 dB Rayleigh spherical head baffle balance plus 68 Hz 2nd-order sub-fundamental rumble rolloff strictly below male F0 (0% = bit-exact v37).";
+    GlottalInert:"Epilaryngeal inertance","%",0.,600.,0.,"Titze (2008) supraglottal epilaryngeal air-column inertance scaling on the glottal slit momentum equation during adducted phonation for natural aerodynamic pulse skewing and lower PTP (0% = bit-exact v37).";
 }
 pub const N: usize = SPECS.len();
 
