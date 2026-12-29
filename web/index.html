@@ -694,7 +694,7 @@
             <button id="eng-server" type="button" disabled>GPU</button>
           </div>
           <span class="status-dot"></span>
-          <span id="engine-status">3D vocal tract v32 · Pure 3D v25 (56-IPA, zero vocoder) · local WASM</span>
+          <span id="engine-status">3D vocal tract v34 · Pure 3D v27 (7.0 MB, zero vocoder) · local WASM</span>
         </div>
       </div>
 
@@ -745,9 +745,9 @@
             <button class="chip" data-text="You say /təˈmeɪ.toʊ/, I say /təˈmɑː.toʊ/. Please pass the /ˈwɔːɾə/ /ˈbɒɾl̩/ to /ˈɡlæs.vɔɪs/." data-spk="talia" data-style="default">/IPA/ 56-Symbol</button>
           </div>
           <div class="glass-pill-group" id="tts-quality-pills" role="group" aria-label="Synthesis quality mode" style="background:rgba(255,255,255,0.04); padding:3px;">
-            <button type="button" class="view-pill active" data-quality="hd" title="100% Pure 3D Physics v32 + v25 Native 56-IPA Controller (zero neural vocoder: 14.5% PhonBench · 79.7% Overrides · 93.9% Stress · 10.96% nw-WER · 4.07% CER · 14.46% all-WER)">Pure 3D v25</button>
-            <button type="button" class="view-pill" data-quality="studio" title="48 kHz 3D Physical Vocal Tract v32 + optional 4.5 MB v23c complex-STFT sharpener">Pure 3D + Studio</button>
-            <button type="button" class="view-pill" data-quality="fast" title="100% Pure 3D Physics v32 + Fast 3.2 MB v25 Native 56-IPA Motor (10.94% nw-WER · 4.61% CER · 19.2% PhonBench · 73.8% Overrides · 91.9% Stress)">Fast 3.2 MB v25</button>
+            <button type="button" class="view-pill active" data-quality="hd" title="100% Pure 3D Physics v34 + v27 Direct-384 (7.0 MB single-stage, zero neural vocoder: 3.19 UTMOS · 9.86% single-digit nw-WER · 13.98% PhonBench · 79.1% / 81.4% Overrides · 94.2% Stress · 27.7% Whisper WER)">Pure 3D v27</button>
+            <button type="button" class="view-pill" data-quality="studio" title="48 kHz 3D Physical Vocal Tract v34 + optional 4.5 MB v23c complex-STFT sharpener">Pure 3D + Studio</button>
+            <button type="button" class="view-pill" data-quality="fast" title="100% Pure 3D Physics v34 + Fast 3.2 MB v26 (3.28 UTMOS · 7.66% val32 PFER · 17.3% PhonBench · 77.2% Overrides · 93.1% Stress)">Fast 3.2 MB v26</button>
           </div>
         </div>
 
@@ -1095,12 +1095,12 @@
     </section>
 
     <footer class="foot">
-      <div><strong>Glassvoice</strong> · 3D physical vocal tract v32 · Pure 3D v25 (Native 56-IPA · zero vocoder · 14.5% PhonBench · 79.7% Overrides · 93.9% Stress · 10.96% nw-WER · 4.07% CER) · MIT License</div>
+      <div><strong>Glassvoice</strong> · 3D physical vocal tract v34 · Pure 3D v27 (7.0 MB · zero vocoder · 3.19–3.28 UTMOS · 9.86% nw-WER · 13.98% PhonBench · 81.4% lv60 Overrides · 94.2% Stress) · MIT License</div>
       <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
   <script type="module" src="head3d.js?v=2"></script>
-  <script src="playground-app.js?v=25"></script>
+  <script src="playground-app.js?v=27"></script>
 </body>
 </html>

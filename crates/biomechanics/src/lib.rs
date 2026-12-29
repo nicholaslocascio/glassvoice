@@ -801,14 +801,18 @@ impl Voice {
                 let raw_area = self.folds.step(dt, net.sub(), net.supra());
                 let chink_area = self.filtered.fraction(GlottalChink) * 0.06;
                 let base_area = if self.filtered[ReturnPhase] > 0. {
-                    let tau = self.filtered[ReturnPhase] * 1e-6;
-                    // Asymmetric mucosal zipping (Fant LF): compliant closure follows T_a,
-                    // while gentle opening rounding (0.25 * T_a) removes the artificial
-                    // opening slope-kink buzz while preserving peak dU/dt vocal brightness.
+                    let tau_base = self.filtered[ReturnPhase] * 1e-6;
+                    // Physiological pressure-coupled return phase (Fant LF): softer subglottal
+                    // drive (phrase ends, unstressed syllables) decelerates the mucosal cover
+                    // more gently (longer T_a -> warmer voice), while loud drive stays crisp.
+                    let p_norm = (net.sub() / 700.0).clamp(0.28, 2.0);
+                    let tau = tau_base * (0.75 + 0.25 / p_norm).clamp(0.82, 1.65);
+                    // Asymmetric mucosal zipping: compliant closure follows T_a,
+                    // while gentle opening rounding (0.28 * T_a) removes opening slope-kink buzz.
                     let alpha = if raw_area < self.glottal_return {
                         1. - exp(-dt / tau)
                     } else {
-                        1. - exp(-dt / (0.25 * tau).max(dt * 0.5))
+                        1. - exp(-dt / (0.28 * tau).max(dt * 0.5))
                     };
                     self.glottal_return += alpha * (raw_area - self.glottal_return);
                     self.glottal_return + chink_area
@@ -864,7 +868,7 @@ impl Voice {
                     let cavity_oral =
                         project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
                             * self.fs;
-                    let oral = project.diffract_outlet(cavity_oral)
+                    let oral = project.diffract_outlet(cavity_oral, self.shape.area[31])
                         + project.margin.pressure(project.flow, self.fs);
                     observe_mouth(oral);
                     y += oral;
@@ -1413,6 +1417,46 @@ mod return_phase_tests {
         assert!(
             rel_diff > 1e-3,
             "PlosiveBurst should inject an audible stop-release transient: rel_diff={rel_diff}"
+        );
+    }
+
+    #[test]
+    fn v33_zipper_regional_walls_and_head_baffle_are_finite_and_preserve_f0() {
+        let mut c0 = Controls::default();
+        c0.set(FoldLayers, 2.);
+        c0.set(Scan, 1.);
+        c0.set(Support, 8.);
+        c0.set(WallLocality, 100.);
+        c0.set(JetGlottis, 18.);
+        c0.set(JetWake, 100.);
+        c0.set(JetClarity, 175.);
+        c0.set(ReturnPhase, 16.);
+        c0.set(TractDamping, 4.);
+        c0.set(FoldDamping, 0.);
+
+        let mut c1 = c0.clone();
+        c1.set(ReturnPhase, 48.);
+        c1.set(TractDamping, 24.);
+        c1.set(FoldDamping, 30.);
+        c1.set(ContactDamping, 96.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, c0);
+        let mut v1 = Voice::new(48000., Solver::Spatial, c1);
+        v0.preview();
+        v1.preview();
+        let mut b0 = vec![0f32; 14400];
+        let mut b1 = vec![0f32; 14400];
+        v0.render(&mut b0);
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms0 = (b0[4800..].iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / 9600.).sqrt();
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms0 > 1e-3 && rms1 > 1e-3, "rms0={rms0}, rms1={rms1}");
+        let f0_0 = v0.meter.f0;
+        let f0_1 = v1.meter.f0;
+        assert!(
+            f0_0 > 60. && f0_1 > 60. && (f0_1 - f0_0).abs() / f0_0 < 0.15,
+            "v33 zipper/baffle shifted F0 unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
         );
     }
 }

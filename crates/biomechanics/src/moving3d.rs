@@ -158,6 +158,8 @@ pub struct MovingField {
     pub(crate) continuous: bool,
     tract_damping: f64,
     rad_state: f64,
+    baffle_lo: f64,
+    baffle_hi: f64,
     decay: Vector,
     wall: Vector,
     wall_delta: Vector,
@@ -193,16 +195,15 @@ impl MovingField {
                     return (1. - loss) / (1. + loss);
                 }
                 let f_hz = C * 1000. * sqrt(m.k2[i]) / (2. * PI);
-                let low = f_hz / 1000.;
-                let cross_raw = (f_hz - 4600.).max(0.) / 2600.;
-                // Smoothly saturate transverse cross-mode damping above ~7.5 kHz so 4.6-7 kHz
-                // cross-mode buzz stays damped without starving genuine 8-14 kHz 48 kHz acoustics.
+                let low = f_hz / 650.;
+                let cross_raw = (f_hz - 3800.).max(0.) / 2400.;
+                // Smoothly saturate transverse cross-mode damping above ~7 kHz so 3.8-7 kHz
+                // metallic cross-mode buzz stays damped without starving 8-14 kHz consonant air.
                 let cross = cross_raw / (1. + 0.38 * cross_raw);
-                // Realistic Kirchhoff viscous-thermal boundary layer (∝ √f) in the planar band
-                // plus soft mucosal low-band broadening and transverse cross-mode absorption
-                // above the first cross-mode cutoff (~4.6 kHz).
+                // Realistic Kirchhoff viscous-thermal boundary layer + soft mucosal low-band
+                // broadening (<650 Hz) while preserving crisp 0.8-3.2 kHz vocal formant projection.
                 let extra = damping
-                    * (24. / (1. + low * low) + 0.55 * sqrt(f_hz) + 1650. * cross * cross);
+                    * (36. / (1. + low * low) + 0.24 * sqrt(f_hz) + 1850. * cross * cross);
                 chimera::math::exp(-step * (base_rate + extra))
             })
         };
@@ -244,6 +245,8 @@ impl MovingField {
             continuous: false,
             tract_damping: 0.,
             rad_state: 0.,
+            baffle_lo: 0.,
+            baffle_hi: 0.,
             passage: flow::Passage::new(
                 step,
                 scans()[index].volume,
@@ -447,6 +450,7 @@ impl MovingField {
             &mut self.surface,
             self.lining.as_ref(),
             shape.wall_locality,
+            self.tract_damping.min(1.),
             &inv,
             g,
             [&self.op.mean_mode, &self.op.outlet],
@@ -656,18 +660,34 @@ impl MovingField {
         self.flow = out;
         raw_y
     }
-    /// Physical baffled-piston / spherical-head lip aperture diffraction shelf
-    /// applied to radiated oral cavity pressure (leaves external incisor edge crisp).
+    /// Physical aperture-dependent baffled-piston / spherical-head radiation transfer
+    /// applied to radiated oral cavity pressure (Flanagan parallel R_r || L_r transition
+    /// at ka ~ 1 from +6 dB/oct monopole to 0 dB/oct piston, plus 18 cm head-baffle
+    /// presence shelf — eliminates unphysical infinite +6 dB/oct high-frequency buzz
+    /// while preserving crisp narrow-constriction consonants!).
     /// Bit-exact passthrough when `tract_damping == 0`.
     #[inline]
-    pub(crate) fn diffract_outlet(&mut self, pressure: f64) -> f64 {
+    pub(crate) fn diffract_outlet(&mut self, pressure: f64, lip_area_mm2: f64) -> f64 {
         if self.tract_damping > 0. {
-            let fc = 8200. / (1. + 0.22 * self.tract_damping);
-            let alpha = 1. - chimera::math::exp(-2. * PI * fc * self.step);
+            let td = self.tract_damping.min(1.5);
+            // Instantaneous equivalent mouth radius a = sqrt(A / pi) in meters (5..20 mm).
+            // Open vowels (/a/, a ~ 15 mm) transition around ~3.8 kHz; tight sibilants/lips
+            // (a ~ 5-7 mm) stay bright up to ~8.5-10 kHz!
+            let a_m = sqrt((lip_area_mm2.max(20.) * 1e-6) / PI).clamp(0.0055, 0.020);
+            let f_piston = (C / (2. * PI * a_m) * (1.25 / (1. + 0.25 * td))).clamp(3200., 11500.);
+            let alpha = 1. - chimera::math::exp(-2. * PI * f_piston * self.step);
             self.rad_state += alpha * (pressure - self.rad_state);
-            // Baffled-piston radiation levels off above ka ~ 1 rather than brickwalling
-            // 8-16 kHz consonants/air on native 48 kHz recordings.
-            0.65 * self.rad_state + 0.35 * pressure
+            // Smoothly blend toward full Flanagan piston radiation as td increases (at td=0.14
+            // this tames harsh >5 kHz vowel buzz while leaving consonant air crystal clear).
+            let piston_mix = (0.65 + 0.30 * td.min(1.0)).clamp(0.65, 0.95);
+            let radiated = piston_mix * self.rad_state + (1. - piston_mix) * pressure;
+            // Gentle 18 cm spherical head-baffle forward presence (0.9 - 3.0 kHz), zero comb notch!
+            let a_lo = 1. - chimera::math::exp(-2. * PI * 900. * self.step);
+            let a_hi = 1. - chimera::math::exp(-2. * PI * 3000. * self.step);
+            self.baffle_lo += a_lo * (radiated - self.baffle_lo);
+            self.baffle_hi += a_hi * (radiated - self.baffle_hi);
+            let presence = self.baffle_hi - self.baffle_lo;
+            radiated + 0.22 * td.min(1.0) * presence
         } else {
             pressure
         }

@@ -86,7 +86,8 @@ impl Surface {
     #[inline]
     pub(super) fn load(&mut self, a: &Operator, p: &Vector) -> (f64, f64) {
         let forces = std::array::from_fn(|i| {
-            dot(&a.sense[i], p) + a.inertia * self.flow[i] - a.stiffness * self.volume[i]
+            dot(&a.sense[i], p) + a.band_inertia[i] * self.flow[i]
+                - a.band_stiffness[i] * self.volume[i]
         });
         for (i, row) in a.admittance.iter().enumerate() {
             self.free[i] = product(row, &forces);
@@ -121,7 +122,15 @@ pub(super) struct Operator {
     feedback: Flows,
     inertia: f64,
     stiffness: f64,
+    band_inertia: Flows,
+    band_stiffness: Flows,
 }
+
+// Anatomical tissue impedance contrast from glottis (0) to lips (7):
+// Bands 0-3 (epilarynx, pharynx, soft palate/velum, posterior cheeks) = compliant damped mucosa (<1.0);
+// Bands 4-6 (hard bony palate, alveolar ridge, teeth) = stiff acoustic mirror (>1.0);
+// Band 7 (muscular lips & anterior cheeks) = compliant tissue.
+const ANAT_WALL_Z: [f64; BANDS] = [0.74, 0.68, 0.64, 0.60, 2.10, 2.50, 2.00, 0.78];
 
 impl Operator {
     pub(super) fn assemble(
@@ -129,6 +138,7 @@ impl Operator {
         surface: &mut Surface,
         lining: Option<&Lining>,
         locality: f64,
+        tissue_contrast: f64,
         inv: &Matrix,
         g: f64,
         [mean, outlet]: [&Vector; 2],
@@ -149,12 +159,16 @@ impl Operator {
         self.active = true;
         self.inertia = wall.inertia * n;
         self.stiffness = wall.stiffness * n;
+        let tc = tissue_contrast.clamp(0., 1.);
         // Let B average pressure at the walls, and E = g M^-1 B^T.
         // The new pressure is p_free - E q - radiation * q_lips.
         // Backward Euler gives (Z + B E) q = B p_free + memory
         // - B radiation * q_lips. Factor once per geometry update.
         let mut system = [[0.; BANDS]; BANDS];
         for i in 0..BANDS {
+            let z_scale = 1.0 + tc * (ANAT_WALL_Z[i] - 1.0);
+            self.band_inertia[i] = self.inertia * z_scale;
+            self.band_stiffness[i] = self.stiffness * z_scale;
             let b = std::array::from_fn(|k| mean[k] + locality * (surface.sense[i][k] - mean[k]));
             self.sense[i] = b;
             self.wave[i] = mul(inv, &b).map(|x| x * g);
@@ -162,7 +176,7 @@ impl Operator {
             for j in 0..=i {
                 system[i][j] = dot(&b, &self.wave[j]);
             }
-            system[i][i] += n * wall.impedance;
+            system[i][i] += n * wall.impedance * z_scale;
         }
         self.admittance = inverse(system);
         self.feedback = self.admittance.map(|row| product(&row, &self.lip));
@@ -194,6 +208,8 @@ impl Operator {
         }
         zip(&mut self.lip, &other.lip, f);
         zip(&mut self.feedback, &other.feedback, f);
+        zip(&mut self.band_inertia, &other.band_inertia, f);
+        zip(&mut self.band_stiffness, &other.band_stiffness, f);
         self.inertia = f(self.inertia, other.inertia);
         self.stiffness = f(self.stiffness, other.stiffness);
     }

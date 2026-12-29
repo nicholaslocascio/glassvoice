@@ -322,10 +322,22 @@ impl Folds {
                 if let Some(links) = &active {
                     force[3] = links[i][side];
                 }
+                let ap_u = (i as f64 - 2.0) * 0.5; // -1 (anterior) .. +1 (posterior)
+                let ap_w = if !BENCH && self.fold_damping > 0. {
+                    self.fold_damping.min(1.0)
+                } else {
+                    0.0
+                };
+                // Natural anterior-to-posterior mucosal zipper taper: stiffer/lighter near
+                // the anterior commissure, slightly thicker/more compliant toward the
+                // arytenoid vocal process -> progressive longitudinal closure instead of
+                // rigid-piston buzz (mean stiffness & mass preserved -> zero F0 drift).
+                let ap_stiff = 1.0 - 0.14 * ap_w * ap_u;
+                let ap_mass = 1.0 + 0.14 * ap_w * ap_u;
                 for k in 0..4 {
                     let y = x[k] - if k < 3 { x[3] } else { 0. };
                     let u = v[k] - if k < 3 { v[3] } else { 0. };
-                    let restoring = elastic * K[k] * factor * y;
+                    let restoring = elastic * K[k] * factor * ap_stiff * y;
                     let fd = if !BENCH && self.fold_damping > 0. {
                         1. + self.fold_damping * [1.35, 0.30, 0.45, 0.25][k]
                     } else {
@@ -373,7 +385,7 @@ impl Folds {
                     // for recruitment. Change tissue volume at fixed length
                     // and density only for the speaker's added medial height.
                     // In the two-level system depth already includes bulk.
-                    let mass = if BENCH { MASS[k] } else { MASS[k] * self.bulk };
+                    let mass = if BENCH { MASS[k] } else { MASS[k] * self.bulk * ap_mass };
                     self.strips[i][side].v[id] += dt * force[k] * factor / mass;
                 }
                 previous_v[side] = edge.v;

@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
- * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v25 56-IPA Cascade 9.7 MB
- * + Fast 3.2 MB v25 56-IPA Motor + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v32 physical
+ * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v27 Direct-384 7.00 MB
+ * + Fast 3.2 MB v26 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v34 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -95,10 +95,10 @@ const V12_BASE = {
   FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
   StripDetail: 100, ConstrictionLoss: 100, JetGlottis: 18, FoldSize: 18.6,
   FoldLayers: 2, CoverFlow: 100, FoldTaper: 4, BodyLoad: 48, AxialLoss: 22,
-  ContactDamping: 68, JetWake: 100, JetLoad: 5, JetMouth: 18, WallSound: 14,
-  WallLocality: 100, MotorUnits: 18, LarynxVariation: 1.4, SupportVariation: 1.8,
+  ContactDamping: 74, JetWake: 100, JetLoad: 4, JetMouth: 18, WallSound: 10,
+  WallLocality: 100, MotorUnits: 16, LarynxVariation: 1.3, SupportVariation: 1.6,
   Asymmetry: 0, IncisorJet: 25, FoldStiffness: 78, FoldBulk: 106, TractScale: 89,
-  ArticSpeed: 155, TractDamping: 7, FoldDamping: 0, JetClarity: 175,
+  ArticSpeed: 155, TractDamping: 12, FoldDamping: 0, JetClarity: 175,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
   PlosiveBurst: 65,
 };
@@ -686,7 +686,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=32", "Moving 3D v32 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=34", "Moving 3D v34 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -701,7 +701,7 @@ async function ensureSim() {
 
 async function ensureNNCore() {
   if (nnWasm) return;
-  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=4", "SIMD neural WASM engine");
+  const bytes = await fetchBytes("wasm-models/chimera-nn.wasm?v=5", "SIMD neural WASM engine");
   const inst = await WebAssembly.instantiate(bytes, {});
   nnWasm = inst.instance.exports;
 }
@@ -729,7 +729,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=25", "Fast 3.2 MB v25 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=26", "Fast 3.2 MB v26 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -746,11 +746,9 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=25", "Pure 3D v25 56-IPA Acoustic Conformer (7.01 MB)", nnWasm.load_diva);
+    // v27 Direct-384 (7.00 MB single-stage, zero FastInverse bottleneck!)
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=27", "Pure 3D v27 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
-  }
-  if (!divaInvLoaded) {
-    await loadModelIntoNN("wasm-models/diva_inv_v24_int8.bin?v=25", "Pure 3D v25 Muscle Decoder (2.66 MB)", nnWasm.load_diva_inv);
     divaInvLoaded = true;
   }
 }
@@ -799,8 +797,9 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  simWasm.set(simSpecIdx["ReturnPhase"], rp);
-  simWasm.set(simSpecIdx["TractDamping"], td);
+  // v34_clean calibrated physics: pressure-coupled dynamic ReturnPhase (1.35x) + regional wall damping (12%)
+  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.35, 10.0, 220.0));
+  simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 12.0));
   if (extraBase) {
     for (const [k, v] of Object.entries(extraBase)) {
       const idx = simSpecIdx[k];
@@ -963,10 +962,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v25 (56-IPA) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v27 (7.0 MB) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v25 (Native 56-IPA · Zero-Vocoder 3D Physics · WASM SIMD)…"
-            : "Running Fast 3.2 MB v25 (Native 56-IPA · Zero-Vocoder Motor NN · WASM SIMD)…"),
+            ? "Running Pure 3D v27 Direct-384 (7.0 MB · Zero-Vocoder 3D Physics v34 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v26 (3.28 UTMOS · Zero-Vocoder 3D Physics v34 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 

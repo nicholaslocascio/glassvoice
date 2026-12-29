@@ -56,6 +56,7 @@ pub(crate) struct Wake {
     large: f64,
     hp: f64,
     lp: f64,
+    air_hp: f64,
 }
 
 impl Wake {
@@ -66,6 +67,7 @@ impl Wake {
             large: 0.,
             hp: 0.,
             lp: 0.,
+            air_hp: 0.,
         }
     }
 
@@ -126,6 +128,7 @@ impl Wake {
             self.large = 0.;
             self.hp = 0.;
             self.lp = 0.;
+            self.air_hp = 0.;
             return 0.;
         }
         let width = folds.hydraulic_width_cm.max(1e-4);
@@ -162,6 +165,15 @@ impl Wake {
                 let a_lp = 1. - chimera::math::exp(-2. * chimera::math::PI * lp_hz * dt);
                 self.lp += a_lp * (e - self.lp);
                 e = self.lp * 2.1;
+            } else {
+                // Modal pitch-synchronous glottal aspiration shear layer (>2.2 kHz):
+                // in real human voices, high-speed open-phase glottal flow generates
+                // cycle-locked upper-band air (MVF ~3.5-4.5 kHz, HNR 4-9 dB above 3.5 kHz)
+                // while keeping <2 kHz harmonics clean and resonant.
+                let a_air = 1. - chimera::math::exp(-2. * chimera::math::PI * 2200. * dt);
+                self.air_hp += a_air * (e - self.air_hp);
+                let high_air = e - self.air_hp;
+                e = e * 0.55 + high_air * (2.6 * clarity.min(1.5));
             }
             e * (1. + 0.35 * clarity.min(1.5))
         } else {
@@ -191,7 +203,12 @@ impl Wake {
         // Posterior cartilaginous chink whisper is ~-20 dB below voiced speech
         // (rms ~0.006-0.012), cleanly above moving-geometry acoustic floor.
         let gain = if fullband {
-            0.02 * (1. + 18.0 * chink_w * chink_w)
+            if chink_area > 0. {
+                0.02 * (1. + 18.0 * chink_w * chink_w)
+            } else {
+                // Natural modal pitch-synchronous glottal air shear
+                0.02 * (1. + 2.4 * clarity.min(1.5))
+            }
         } else {
             0.02
         };

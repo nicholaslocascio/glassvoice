@@ -1455,16 +1455,21 @@ pub extern "C" fn run_motor(t_len: usize) -> usize {
     })
 }
 
-/// Runs HD DIVA cascade: 150-D linguistic -> DIVA AcousticConformer (82-D) -> FastInverseV3 (66-D)
+/// Runs HD Pure 3D model: supports both direct single-stage 66-D MotorV27-384 (zero bottleneck)
+/// and legacy 2-stage 82-D DIVA -> FastInverse cascade.
 #[no_mangle]
 pub extern "C" fn run_diva(t_len: usize) -> usize {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let (ctrl, spk) = {
             let Some(d) = st.diva.as_ref() else { return 0; };
-            let Some(inv) = st.diva_inv.as_ref().or(st.inv.as_ref()) else { return 0; };
-            let ac_norm = d.forward(&st.in_buf[..t_len * d.in_dim], t_len);
-            inv.forward(&ac_norm, t_len)
+            let out = d.forward(&st.in_buf[..t_len * d.in_dim], t_len);
+            if d.out_dim == 66 {
+                (out, [0.0f32; 6])
+            } else {
+                let Some(inv) = st.diva_inv.as_ref().or(st.inv.as_ref()) else { return 0; };
+                inv.forward(&out, t_len)
+            }
         };
         let n = ctrl.len();
         st.out_buf = ctrl;
