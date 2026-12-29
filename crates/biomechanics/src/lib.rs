@@ -260,6 +260,9 @@ pub struct Voice {
     fdn8_buf: Box<[[f64; 4096]; 8]>,
     fdn8_pos: [usize; 8],
     fdn8_lp: [f64; 8],
+    prox_lo: f64,
+    prox_hi: f64,
+    pop_lp: f64,
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -389,6 +392,9 @@ impl Voice {
             fdn8_buf: Box::new([[0.; 4096]; 8]),
             fdn8_pos: [0; 8],
             fdn8_lp: [0.; 8],
+            prox_lo: 0.,
+            prox_hi: 0.,
+            pop_lp: 0.,
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -1087,6 +1093,25 @@ impl Voice {
                         self.wall_dc_prev = wall;
                     }
                     let mut heard = self.dc + self.filtered.fraction(WallSound) * self.wall_dc;
+                    let prox = self.filtered.fraction(CardioidProx);
+                    if prox > 0. {
+                        // v45: Near-field (20 cm) cardioid studio condenser pressure-gradient
+                        // proximity shelf (45-135 Hz) restoring sub-120 Hz chest warmth.
+                        let a_hi = 1. - exp(-2. * PI * 135. / self.output_rate);
+                        let a_lo = 1. - exp(-2. * PI * 45. / self.output_rate);
+                        self.prox_hi += a_hi * (heard - self.prox_hi);
+                        self.prox_lo += a_lo * (self.prox_hi - self.prox_lo);
+                        heard += 0.55 * prox.clamp(0., 2.0) * (self.prox_hi - self.prox_lo);
+                    }
+                    let pop = self.filtered.fraction(PopSilk);
+                    if pop > 0. {
+                        // v45: Passive nylon pop-filter & 15-deg off-axis studio condenser
+                        // gentle high-frequency damping (>4.2 kHz).
+                        let a_pop = 1. - exp(-2. * PI * 4200. / self.output_rate);
+                        self.pop_lp += a_pop * (heard - self.pop_lp);
+                        let cut = (0.28 * pop).clamp(0., 0.55);
+                        heard = (1. - cut) * heard + cut * self.pop_lp;
+                    }
                     let space = self.filtered.fraction(AcousticSpace);
                     if space > 0. {
                         // v36: Passive near-field chest/shoulder torso bounce (0.75 ms) and quiet
@@ -1166,7 +1191,7 @@ impl Voice {
                     }
                     let tail8 = self.filtered.fraction(BoothDiffuse);
                     if tail8 > 0. {
-                        // v44c: Passive orthogonal 8-channel Hadamard FDN studio-booth diffuse
+                        // v44c/v45: Passive orthogonal 8-channel Hadamard FDN studio-booth diffuse
                         // absorption field (19-62 ms prime delays, 1.65 kHz foam LP, RT60 ~180 ms).
                         const FDN8_MS: [f64; 8] = [19.13, 23.81, 29.03, 35.17, 41.77, 48.13, 54.71, 61.73];
                         let a_fdn8 = 1. - exp(-2. * PI * 1650. / self.output_rate);
@@ -1205,7 +1230,7 @@ impl Voice {
                             self.fdn8_pos[ch] = (p + 1) & 4095;
                         }
                         let diff_out = 0.125 * (tap[0] + tap[1] + tap[2] + tap[3] + tap[4] + tap[5] + tap[6] + tap[7]);
-                        heard += tail8.clamp(0., 2.5) * 0.14 * diff_out;
+                        heard += tail8.clamp(0., 5.0) * 0.14 * diff_out;
                     }
                     *sample = Self::bounded_output(heard);
                     self.rms2 += (f64::from(*sample) * f64::from(*sample) - self.rms2)
@@ -2092,5 +2117,63 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.12, "8-ch FDN did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v45_cardioid_prox_and_pop_silk_are_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(WallYield, 120.);
+        base.set(WallSound, 50.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(StudioBooth, 155.);
+        base.set(SubLowFloor, 150.);
+        base.set(BoothTail, 120.);
+        base.set(BoothDiffuse, 250.);
+        base.set(HeadAllom, 160.);
+        base.set(ReturnPhase, 70.);
+
+        let mut explicit_zero = base.clone();
+        explicit_zero.set(CardioidProx, 0.);
+        explicit_zero.set(PopSilk, 0.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "CardioidProx=0 and PopSilk=0 must be bit-exact");
+
+        let mut v45 = base;
+        v45.set(BoothDiffuse, 400.);
+        v45.set(CardioidProx, 140.);
+        v45.set(PopSilk, 140.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v45);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let diff: f64 = b0[4800..]
+            .iter()
+            .zip(&b1[4800..9600])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 4800.;
+        assert!(diff > 1e-4, "v45 CardioidProx + PopSilk had negligible effect: diff={diff}");
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "v45 did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }
