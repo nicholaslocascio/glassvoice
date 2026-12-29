@@ -613,6 +613,10 @@ impl Voice {
         self.folds.axial_loss = c.fraction(AxialLoss);
         self.folds.contact_damping = c.fraction(ContactDamping) * (1. - 0.375 * allom);
         self.folds.fold_damping = c.fraction(FoldDamping);
+        let lamina_allom = c.fraction(LaminaAllom).clamp(0., 1.5);
+        let histo_shear = lamina_allom
+            * (0.35 * chimera::math::smoothstep(14.2, 15.4, c[FoldSize]) - 0.35 * allom);
+        self.folds.cover_shear = c.fraction(CoverShear) + histo_shear;
         self.folds.body_load = c.fraction(BodyLoad);
         self.folds.set_convergence(c[FoldTaper]);
         self.folds.exchange = if self.spatial.is_some() {
@@ -753,6 +757,10 @@ impl Voice {
                 project.set_lip_rad_inert(c.fraction(LipRadInert));
                 project.set_wall_yield(c.fraction(WallYield));
                 project.set_wall_resist(c.fraction(WallResist));
+                project.set_piston_mix(c.fraction(PistonMix));
+                project.set_torso_baffle(c.fraction(TorsoBaffle));
+                project.set_lip_diffract(c.fraction(LipDiffract));
+                project.set_thermal_loss(c.fraction(ThermalLoss));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -784,6 +792,7 @@ impl Voice {
             sub_nasal_scale,
         );
         self.airway.set_nasal_len_scale(sub_nasal_scale);
+        self.airway.set_subglottal_yield(c.fraction(SubglottalYield));
         if self.airway.port3d.is_some() {
             // Keep aspiration at the port during inhalation. The wake
             // describes an expansion into the tract on exhalation only.
@@ -1781,6 +1790,13 @@ mod return_phase_tests {
         v37c.set(WallYield, 160.);
         v37c.set(WallResist, 60.);
         v37c.set(AirwayAllom, 100.);
+        v37c.set(CoverShear, -35.);
+        v37c.set(PistonMix, 100.);
+        v37c.set(SubglottalYield, 100.);
+        v37c.set(TorsoBaffle, 80.);
+        v37c.set(LipDiffract, 80.);
+        v37c.set(ThermalLoss, 80.);
+        v37c.set(LaminaAllom, 100.);
 
         let mut v0a = Voice::new(48000., Solver::Spatial, base.clone());
         let mut v0b = Voice::new(48000., Solver::Spatial, base);

@@ -26,6 +26,8 @@ pub struct Airway {
     /// The 3D solvers replace the oral tube and its radiation boundary.
     pub tract: Option<Tube>,
     pub trachea: Tube,
+    subglottal_tubes: Vec<Tube>,
+    subglottal_yield: f64,
     pub windpipe: Windpipe,
     pub glottis: usize,
     pub fossae: Option<[Tube; 2]>,
@@ -140,12 +142,14 @@ impl Airway {
             ("right middle lobar bronchus", 3, 2.05, 0.39, intermediate),
             ("right inferior lobar bronchus", 3, 2.4, 0.79, intermediate),
         ];
+        let mut subglottal_tubes = vec![trachea, left, right, intermediate];
         let mut extra = [0.; 5];
         let mut coef = [0.; 5];
         let bronchi = std::array::from_fn(|i| {
             let (name, n, l, a, parent) = paths[i];
             let branch =
                 net.add_tube(TubeSpec::new(name, n, l, Area::Uniform(a)).wall(Some(WALL_TRACHEA)));
+            subglottal_tubes.push(branch);
             net.connect(branch.last_node(), parent.first_node());
             let ac = 0.5 * RHO * C_SOUND / [1.13, 1.38][SIDE[i]];
             // Preserve the parallel resistance and high-frequency termination
@@ -219,6 +223,8 @@ impl Airway {
             margin: crate::lips::Edge::default(),
             tract,
             trachea,
+            subglottal_tubes,
+            subglottal_yield: 0.,
             carina,
             windpipe,
             glottis,
@@ -329,6 +335,21 @@ impl Airway {
         self.net
             .set_tube_targets(self.trachea, &w.area, Some(len_cm), None);
         self.windpipe = w;
+    }
+    pub fn set_subglottal_yield(&mut self, yield_frac: f64) {
+        let y = yield_frac.clamp(0., 2.5);
+        if (y - self.subglottal_yield).abs() > 1e-6 {
+            self.subglottal_yield = y;
+            let div = 1.0 + 0.70 * y;
+            let w = chimera::physics::WallParams {
+                mass: WALL_TRACHEA.mass / div,
+                resistance: WALL_TRACHEA.resistance * (1.0 + 0.35 * y) / div,
+                stiffness: WALL_TRACHEA.stiffness / div,
+            };
+            for &t in &self.subglottal_tubes {
+                self.net.set_tube_wall(t, w);
+            }
+        }
     }
     pub fn set_nasal_len_scale(&mut self, scale: f64) {
         let s = scale.clamp(0.75, 1.15);

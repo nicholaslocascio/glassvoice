@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
  * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v31 Direct-384 7.00 MB
- * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v39 physical
+ * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v40 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -103,6 +103,7 @@ const V12_BASE = {
   PlosiveBurst: 65, FormantDamping: 45, LowFormantDamp: 10, AcousticSpace: 0,
   NasalDamp: 85, StudioBooth: 105, Allometry: 100, OpenSmooth: 120, GlottalInert: 180,
   SlitViscRatio: -35, BaffledRad: 180, WallYield: 120, AirwayAllom: 100,
+  LaminaAllom: 100, CoverShear: -15, PistonMix: 100, ModalBreath: 25,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -688,7 +689,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=39", "Moving 3D v39 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=40", "Moving 3D v40 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -748,7 +749,7 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    // v31 Direct-384 (7.00 MB single-stage on v39, 3.66 UTMOS / 10.01% WER / 7.03% PFER / 12.28% lv60 PhonBench / 81.7% Overrides!)
+    // v31 Direct-384 (7.00 MB single-stage on v40, 3.71 UTMOS / 9.84% WER / 23.5% Whisper / 6.75% PFER / 12.31% xlsr53 PhonBench / 81.9% Overrides!)
     await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=31", "Pure 3D v31 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
     divaInvLoaded = true;
@@ -799,8 +800,8 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v39 calibrated physics: Fant-Nord-Branderud/Story compliant 3D soft-tissue WallYield (120%) + Flanagan/Causse spherical-head BaffledRad lip radiation resistance (180%) + Titze (2008) decoupled epilaryngeal GlottalInert (180%) with physical SlitViscRatio (-35%) + female tracheal/nasal AirwayAllom (100%) + Fant LF OpenSmooth (120%) & ReturnPhase (1.75x + 45 us) + smooth C1 Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%) + NasalDamp (85%) + WallSound (14%) + StudioBooth (105%)
-  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 45.0, 10.0, 260.0));
+  // v40 calibrated physics: Hirano/Chan-Titze smooth C1 LaminaAllom (100%) + vocal-fold mucosal wave CoverShear (-15%) + exact Flanagan ka=1 PistonMix (100%) + F0-synchronous warm ModalBreath (25%) + Fant-Nord-Branderud/Story compliant 3D soft-tissue WallYield (120%) + Flanagan/Causse spherical-head BaffledRad (180%) + Titze decoupled epilaryngeal GlottalInert (180%) & SlitViscRatio (-35%) + AirwayAllom (100%) + Fant LF OpenSmooth (120%) & ReturnPhase (1.75x + 38 us) + Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%) + NasalDamp (85%) + WallSound (14%) + StudioBooth (105%)
+  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 38.0, 10.0, 260.0));
   simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
     for (const [k, v] of Object.entries(extraBase)) {
@@ -968,10 +969,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v39 + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v40 + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.66 UTMOS · 12.28% lv60 PhonBench · 81.7% Overrides · 3D Physics v39 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v31 (3.76 UTMOS · 11.53% xlsr300m / 11.60% lv60 PhonBench · 83.0% Overrides · 3D Physics v39 · WASM SIMD)…"),
+            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.71 UTMOS · 12.31% PhonBench · 23.5% Whisper · 3D Physics v40 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v31 (3.79 UTMOS · 11.41% lv60 PhonBench · 82.1% Overrides · 3D Physics v40 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 

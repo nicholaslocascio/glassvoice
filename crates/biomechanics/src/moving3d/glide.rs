@@ -187,6 +187,7 @@ impl MovingField {
             self.tract_damping,
             self.formant_damping,
             self.low_formant_damping,
+            self.thermal_loss,
         );
         self.index = index;
     }

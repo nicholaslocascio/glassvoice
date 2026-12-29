@@ -346,7 +346,8 @@ impl Folds {
                         work += pressure[k] * v[k];
                     }
                     if k < 2 {
-                        let shear = elastic * [1., 0.5][k] * (x[k + 1] - x[k]);
+                        let cs = if BENCH { 1. } else { (1. + self.cover_shear).clamp(0.25, 2.0) };
+                        let shear = elastic * [1., 0.5][k] * cs * (x[k + 1] - x[k]);
                         force[k] += shear;
                         force[k + 1] -= shear;
                     }

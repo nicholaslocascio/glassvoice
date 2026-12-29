@@ -747,6 +747,20 @@ impl AirwayNetwork {
         self.port_kex[branch] = k_exit.max(0.0);
     }
 
+    pub fn set_tube_wall(&mut self, tube: Tube, w: WallParams) {
+        let m = w.mass.max(0.05);
+        let r = w.resistance.max(10.0);
+        let st = w.stiffness.max(1e3);
+        for i in 0..tube.n {
+            let k = tube.node(i);
+            if self.has_wall[k] {
+                self.wall_m[k] = m;
+                self.wall_r[k] = r;
+                self.wall_k[k] = st;
+            }
+        }
+    }
+
     #[inline]
     pub fn set_fixed_node_geometry(&mut self, node: usize, area_cm2: f64, dx_cm: f64) {
         let a = area_cm2.max(0.05);

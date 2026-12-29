@@ -190,6 +190,13 @@ controls! {
     WallYield:"Soft-tissue wall yield","%",0.,400.,0.,"Fant-Nord-Branderud (1976) / Story (1995) compliant relaxed pharyngeal and oral wall impedance scaling on the coupled 8-band 3D soft-tissue lining (0% = bit-exact Ishizaka-Flanagan v38).";
     WallResist:"Soft-tissue wall damp","%",-70.,250.,0.,"Independent viscous resistance scaling on the coupled 8-band 3D soft-tissue vocal-tract lining without shifting wall mass/stiffness resonance (0% = bit-exact v38).";
     AirwayAllom:"Subglottal-nasal allom","%",0.,100.,0.,"Smooth female/small-larynx allometric length scaling of the subglottal trachea and bilateral nasal passages coupled from FoldSize (0% = bit-exact v38).";
+    CoverShear:"Vocal-fold cover shear","%",-70.,100.,0.,"Vertical lamina-propria shear stiffness offset between inferior, mid, and superior vocal-fold cover masses in the 4-mass biomechanics for richer Titze (1988) mucosal surface wave vertical phase lag (0% = bit-exact v39).";
+    PistonMix:"Flanagan piston mix","%",0.,100.,0.,"Closes the residual high-frequency un-diffracted dU/dt leak toward exact Flanagan (1972) ka=1 baffled circular piston lip radiation (0% = bit-exact v39).";
+    SubglottalYield:"Subglottal wall yield","%",0.,250.,0.,"Ishizaka-Matsudaira-Kaneko (1976) / Lulich (2011) physiological damped tracheal and bronchial wall compliance reducing narrow subglottal standing-wave notches near F1/F2 (0% = bit-exact v39).";
+    TorsoBaffle:"Head+torso baffle step","%",0.,150.,0.,"Shifts the acoustic 4pi->2pi baffle transition from a floating skull (520 Hz) down to the true adult head+torso transition (~270 Hz) with smooth sub-110 Hz far-field rolloff (0% = bit-exact v39).";
+    LipDiffract:"Lip-flange ka=1 corner","%",0.,200.,0.,"Monson-Birkholz realistic lip-flange and off-axis head diffraction lowering the mouth radiation ka=1 corner to tame excess >2 kHz brightness without dulling consonants (0% = bit-exact v39).";
+    ThermalLoss:"Kirchhoff sqrt(f) loss","%",0.,200.,0.,"Physical Kirchhoff-Helmholtz wet-mucosa viscous-thermal boundary-layer attenuation scaling as sqrt(f) across all 3D vocal-tract acoustic modes (0% = bit-exact v39).";
+    LaminaAllom:"Lamina propria allometry","%",0.,150.,0.,"Hirano (1974) / Chan-Titze (1999) smooth C1 vocal-fold lamina propria shear-modulus scaling with FoldSize: softer Reinke's space on smaller folds and firmer vocal ligament on thick baritone folds (0% = bit-exact v39).";
 }
 pub const N: usize = SPECS.len();
 
