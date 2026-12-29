@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
  * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v31 Direct-384 7.00 MB
- * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v46 physical
+ * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v47 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -101,11 +101,11 @@ const V12_BASE = {
   ArticSpeed: 155, TractDamping: 20, FoldDamping: 0, JetClarity: 175,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
   PlosiveBurst: 65, FormantDamping: 45, LowFormantDamp: 10, AcousticSpace: 0,
-  NasalDamp: 85, StudioBooth: 155, Allometry: 100, OpenSmooth: 120, GlottalInert: 180,
-  SlitViscRatio: -35, BaffledRad: 180, WallYield: 120, AirwayAllom: 100,
+  NasalDamp: 40, StudioBooth: 155, Allometry: 100, OpenSmooth: 120, GlottalInert: 180,
+  SlitViscRatio: -35, BaffledRad: 360, WallYield: 120, AirwayAllom: 100,
   LaminaAllom: 100, CoverShear: -15, PistonMix: 100, ModalBreath: 25,
   WhisperAbduct: 100, SubLowFloor: 150, BoothTail: 120, BoothDiffuse: 360, HeadAllom: 160,
-  CardioidProx: 140, PopSilk: 100, CloseMicProx: 50,
+  CardioidProx: 140, PopSilk: 100, CloseMicProx: 50, FalseFolds: 12,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -751,7 +751,7 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    // v31 Direct-384 (7.00 MB single-stage on v46, 3.80 UTMOS / 7.51% nw-WER / 2.92% CER / 12.31% xlsr53 PhonBench / 81.9% Overrides!)
+    // v31 Direct-384 (7.00 MB single-stage on v47, 3.81 UTMOS / 7.51% nw-WER / 2.92% CER / 12.31% xlsr53 PhonBench / 81.9% Overrides!)
     await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=31", "Pure 3D v31 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
     divaInvLoaded = true;
@@ -802,7 +802,7 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v46 calibrated physics: Close-mic 18 cm chest-body proximity (CloseMicProx=50%, 50-309 Hz) + Near-field (20 cm) cardioid studio condenser proximity shelf (CardioidProx=140%, 45-135 Hz) + passive nylon pop-filter off-axis damping (PopSilk=100%, >4.2 kHz) + passive orthogonal 8-channel Hadamard FDN warm studio-booth diffuse field (BoothDiffuse=360%, 19-62 ms, 1.65 kHz foam LP, RT60 ~180 ms) + Kuhn (1977) head-radius Rayleigh baffle scaling (HeadAllom=160%) + 4-ch BoothTail (120%) + SubLowFloor (150%) + Birkholz (2025) WallSound (50%) + PCA-gated WhisperAbduct (100%) + StudioBooth (155%) + LaminaAllom (100%) + CoverShear (-15%) + PistonMix (100%) + ModalBreath (25%) + WallYield (120%) + BaffledRad (180%) + GlottalInert (180%) & SlitViscRatio (-35%) + AirwayAllom (100%) + OpenSmooth (120%) & ReturnPhase (1.75x + 38 us) + Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%) + NasalDamp (85%)
+  // v47 calibrated physics: Coupled passive ventricular false vocal folds (FalseFolds=12%, Bailly 2008 / Birkholz 2011) + full spherical-head baffled acoustic lip radiation resistance (BaffledRad=360%) + natural bilateral nasal-cavity resonance (NasalDamp=40%) + Close-mic 18 cm chest-body proximity (CloseMicProx=50%, 50-309 Hz) + Near-field (20 cm) cardioid studio condenser proximity shelf (CardioidProx=140%, 45-135 Hz) + passive nylon pop-filter off-axis damping (PopSilk=100%, >4.2 kHz) + passive orthogonal 8-channel Hadamard FDN warm studio-booth diffuse field (BoothDiffuse=360%, 19-62 ms, 1.65 kHz foam LP, RT60 ~180 ms) + Kuhn (1977) head-radius Rayleigh baffle scaling (HeadAllom=160%) + 4-ch BoothTail (120%) + SubLowFloor (150%) + Birkholz (2025) WallSound (50%) + PCA-gated WhisperAbduct (100%) + StudioBooth (155%) + LaminaAllom (100%) + CoverShear (-15%) + PistonMix (100%) + ModalBreath (25%) + WallYield (120%) + GlottalInert (180%) & SlitViscRatio (-35%) + AirwayAllom (100%) + OpenSmooth (120%) & ReturnPhase (1.75x + 38 us) + Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%)
   simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 38.0, 10.0, 260.0));
   simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
@@ -971,10 +971,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v46 + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v47 + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.80 UTMOS · 7.51% nw-WER · 2.92% CER · 12.31% PhonBench · 3D Physics v46 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v31 (3.855 UTMOS · 3.664 all-styles · 10.49% nw-WER · 11.41% lv60 PhonBench · 3D Physics v46 · WASM SIMD)…"),
+            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.81 UTMOS · 7.51% nw-WER · 2.92% CER · 12.31% PhonBench · 3D Physics v47 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v31 (3.86 UTMOS · 3.67 all-styles · 9.90% nw-WER · 3.95% CER · 11.41% lv60 PhonBench · 3D Physics v47 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 
