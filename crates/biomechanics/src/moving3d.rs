@@ -157,9 +157,15 @@ pub struct MovingField {
     ramp: Option<Box<coupling::Ramp>>,
     pub(crate) continuous: bool,
     tract_damping: f64,
+    formant_damping: f64,
+    skull_baffle: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
+    pf_ctrl: f64,
+    pf_scale: f64,
+    pf_flow: [f64; 2],
+    pf_pressure: [f64; 2],
     decay: Vector,
     wall: Vector,
     wall_delta: Vector,
@@ -179,10 +185,15 @@ pub struct MovingField {
     pub(crate) margin: crate::lips::OutletEdge,
 }
 impl MovingField {
-    pub(super) fn parameters_damped(index: usize, step: f64, damping: f64) -> (Vector, Vector) {
+    pub(super) fn parameters_damped(
+        index: usize,
+        step: f64,
+        damping: f64,
+        formant_damping: f64,
+    ) -> (Vector, Vector) {
         let m = &models()[index];
         let s = std::array::from_fn(|i| 2. * tan(0.5 * C * 1000. * sqrt(m.k2[i]) * step));
-        let decay = if damping <= 0. {
+        let decay = if damping <= 0. && formant_damping <= 0. {
             std::array::from_fn(|i| {
                 let loss = step * 0.5 * (m.wall[i] * C * 1000. / 500. + 50.);
                 (1. - loss) / (1. + loss)
@@ -204,24 +215,46 @@ impl MovingField {
                 // broadening (<650 Hz) while preserving crisp 0.8-3.2 kHz vocal formant projection.
                 let extra = damping
                     * (36. / (1. + low * low) + 0.24 * sqrt(f_hz) + 1850. * cross * cross);
-                chimera::math::exp(-step * (base_rate + extra))
+                // v36b: Hawks-Miller / Fujimura-Lindqvist physiological F3/F4 (1.5-4.5 kHz)
+                // mucosal & radiation bandwidth broadening: widens F3 (~2.6 kHz) from ~60 Hz
+                // to human ~145 Hz and F4 (~3.5 kHz) from ~70 Hz to ~210 Hz, eliminating
+                // brassy/reedy 2-4 kHz buzz while keeping F1 (<800 Hz) and >8 kHz air intact.
+                let r_mid = f_hz / 2400.;
+                let r_hi = f_hz / 4500.;
+                let extra_mid = formant_damping * 280. * (r_mid * r_mid) / (1. + r_hi * r_hi);
+                chimera::math::exp(-step * (base_rate + extra + extra_mid))
             })
         };
         (s, decay)
     }
     fn parameters(index: usize, step: f64) -> (Vector, Vector) {
-        Self::parameters_damped(index, step, 0.)
+        Self::parameters_damped(index, step, 0., 0.)
     }
     pub fn set_damping(&mut self, damping: f64) {
         let d = damping.clamp(0., 2.);
         if (d - self.tract_damping).abs() > 1e-9 {
             self.tract_damping = d;
-            self.decay = Self::parameters_damped(self.index, self.step, d).1;
-            if let Some(g) = self.glide.as_mut().filter(|g| !g.moving) {
-                for i in 0..N {
-                    g.decay[i] = ZERO;
-                    g.decay[i][i] = self.decay[i];
-                }
+            self.refresh_decay();
+        }
+    }
+    pub fn set_formant_damping(&mut self, formant_damping: f64) {
+        let fd = formant_damping.clamp(0., 2.);
+        if (fd - self.formant_damping).abs() > 1e-9 {
+            self.formant_damping = fd;
+            self.refresh_decay();
+        }
+    }
+    pub fn set_skull_baffle(&mut self, skull_baffle: f64) {
+        self.skull_baffle = skull_baffle.clamp(0., 2.);
+    }
+    fn refresh_decay(&mut self) {
+        self.decay =
+            Self::parameters_damped(self.index, self.step, self.tract_damping, self.formant_damping)
+                .1;
+        if let Some(g) = self.glide.as_mut().filter(|g| !g.moving) {
+            for i in 0..N {
+                g.decay[i] = ZERO;
+                g.decay[i][i] = self.decay[i];
             }
         }
     }
@@ -237,6 +270,7 @@ impl MovingField {
             strips: strips::Strips::new(index),
             op: coupling::Coupling {
                 nose: elements[15].mean,
+                pf_vec: elements[5].mean,
                 inlet: std::array::from_fn(|i| m.inlet[i]),
                 outlet: std::array::from_fn(|i| m.outlet[i]),
                 ..Default::default()
@@ -244,9 +278,15 @@ impl MovingField {
             ramp: None,
             continuous: false,
             tract_damping: 0.,
+            formant_damping: 0.,
+            skull_baffle: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
+            pf_ctrl: 0.,
+            pf_scale: 1.,
+            pf_flow: [0.; 2],
+            pf_pressure: [0.; 2],
             passage: flow::Passage::new(
                 step,
                 scans()[index].volume,
@@ -359,6 +399,17 @@ impl MovingField {
     pub fn set_plosive_burst(&mut self, burst: f64) {
         self.passage.plosive_burst = burst.clamp(0., 2.);
     }
+    /// v36b: Configure passive bilateral piriform-fossa Helmholtz side-branch cavities
+    /// flanking the larynx (station 5, Dang & Honda 1997: ~3.35 & 4.25 kHz antiresonance).
+    /// Time-invariant per speaker -> zero control-rate modulation, bit-exact off at 0%.
+    pub fn set_piriform(&mut self, gain: f64, tract_scale: f64) {
+        self.pf_ctrl = gain.clamp(0., 2.);
+        self.pf_scale = tract_scale.clamp(0.75, 1.15);
+        if self.pf_ctrl <= 0. {
+            self.pf_flow = [0.; 2];
+            self.pf_pressure = [0.; 2];
+        }
+    }
     /// Pressure-driven expansion of the compliant lining, positive outwards.
     /// Volume in mL, volume velocity in mL/s. The same state is already
     /// subtracted from the air field. This is not an extra airflow exit.
@@ -446,6 +497,9 @@ impl MovingField {
         self.op.nasal = mul(&inv, &self.op.nose).map(|x| x * g);
         self.op.radiate = mul(&inv, &self.op.outlet).map(|x| x * g);
         self.op.gain = dot(&self.op.radiate, &self.op.outlet);
+        self.op.pf_vec = self.elements[5].mean;
+        self.op.pf_drive = mul(&inv, &self.op.pf_vec).map(|x| x * g);
+        self.op.pf_gain = dot(&self.op.pf_drive, &self.op.pf_vec);
         self.op.bands.assemble(
             &mut self.surface,
             self.lining.as_ref(),
@@ -567,6 +621,37 @@ impl MovingField {
             self.pressure[i] += op.excite[i] * glottal - op.nasal[i] * nasal + self.wall[i]
                 - dot(&op.compression[i], &self.velocity);
         }
+        // v36b: Passive Backward-Euler bilateral piriform-fossa Helmholtz side-branches
+        // flanking the laryngopharynx (station 5, ~3.35 kHz & ~4.25 kHz wet mucosal pockets).
+        // Time-invariant per speaker (zero 500 Hz modulation), unconditionally passive,
+        // bit-exact off when PiriformFossa == 0.
+        if self.pf_ctrl > 0. {
+            let dt = self.step;
+            let z_tract = op.pf_gain.max(0.);
+            let f_scale = (0.88 / self.pf_scale).clamp(0.76, 1.18);
+            const BASE_F: [f64; 2] = [3150., 4100.];
+            const BASE_VOL_ML: [f64; 2] = [1.45, 1.15];
+            let mut q_total = 0.0;
+            for side in 0..2 {
+                let vol_ml = BASE_VOL_ML[side] * self.pf_ctrl;
+                let c_pf = vol_ml / BULK;
+                let w0 = 2. * PI * BASE_F[side] * f_scale;
+                let l_pf = 1. / (w0 * w0 * c_pf);
+                let r_pf = w0 * l_pf / 3.0; // wet laryngopharyngeal mucosa Q ~ 3.0
+                let p_free = dot(&self.pressure, &op.pf_vec);
+                let l_over_dt = l_pf / dt;
+                let dt_over_c = dt / c_pf;
+                let q = (p_free + l_over_dt * self.pf_flow[side] - self.pf_pressure[side])
+                    / (l_over_dt + r_pf + dt_over_c + z_tract);
+                self.pf_flow[side] = q;
+                self.pf_pressure[side] += dt_over_c * q;
+                q_total += q;
+                for i in 0..N {
+                    self.pressure[i] -= op.pf_drive[i] * q;
+                }
+            }
+            let _ = q_total;
+        }
         // A small change in the volume of the unresolved slit also
         // displaces air. Load the nearby broad chamber exactly once.
         let valve = &mut self.passage.trill;
@@ -660,14 +745,15 @@ impl MovingField {
         self.flow = out;
         raw_y
     }
-    /// v35 final physical aperture-dependent Flanagan baffled-piston radiation (ka = 1) +
-    /// Rayleigh 18.8 cm spherical human skull baffle step (4π -> 2π below ~520 Hz, 0 dB
-    /// hemispherical forward projection above ~520 Hz) + sub-82 Hz free-field rolloff.
-    /// Bit-exact passthrough when `tract_damping == 0`.
+    /// v35/v36b: Physical aperture-dependent Flanagan baffled-piston radiation (ka = 1) +
+    /// Rayleigh 18.8 cm spherical human skull baffle step (4π -> 2π below ~500 Hz, 0 dB
+    /// hemispherical forward projection above ~500 Hz) + free-field sub-low rolloff.
+    /// Bit-exact v35 when `skull_baffle == 0`; bit-exact passthrough when `tract_damping == 0`.
     #[inline]
     pub(crate) fn diffract_outlet(&mut self, pressure: f64, lip_area_mm2: f64) -> f64 {
         if self.tract_damping > 0. {
             let td = self.tract_damping.min(1.5);
+            let sb = self.skull_baffle.clamp(0., 2.);
             let a_m = sqrt((lip_area_mm2.max(20.) * 1e-6) / PI).clamp(0.0055, 0.020);
             let f_piston = (C / (2. * PI * a_m) * (1.08 / (1. + 0.20 * td))).clamp(2900., 11200.);
             let alpha = 1. - chimera::math::exp(-2. * PI * f_piston * self.step);
@@ -676,11 +762,14 @@ impl MovingField {
             let radiated = piston_mix * self.rad_state + (1. - piston_mix) * pressure;
 
             let skull_mix = (td / 0.10).min(1.0);
-            let a_step = 1. - chimera::math::exp(-2. * PI * 520. * self.step);
+            let f_step = 520. - 40. * sb.min(1.5);
+            let a_step = 1. - chimera::math::exp(-2. * PI * f_step * self.step);
             self.baffle_lo += a_step * (radiated - self.baffle_lo);
-            let skull_baffled = radiated - (0.45 * skull_mix) * self.baffle_lo;
+            let step_depth = (0.45 + 0.14 * sb).clamp(0.45, 0.70);
+            let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
-            let a_sub = 1. - chimera::math::exp(-2. * PI * 82. * self.step);
+            let f_sub = 82. + 22. * sb.min(1.5);
+            let a_sub = 1. - chimera::math::exp(-2. * PI * f_sub * self.step);
             self.baffle_hi += a_sub * (skull_baffled - self.baffle_hi);
             skull_baffled - skull_mix * self.baffle_hi
         } else {

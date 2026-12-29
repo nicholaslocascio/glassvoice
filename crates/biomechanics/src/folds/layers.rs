@@ -328,10 +328,7 @@ impl Folds {
                 } else {
                     0.0
                 };
-                // Natural anterior-to-posterior mucosal zipper taper: stiffer/lighter near
-                // the anterior commissure, slightly thicker/more compliant toward the
-                // arytenoid vocal process -> progressive longitudinal closure instead of
-                // rigid-piston buzz (mean stiffness & mass preserved -> zero F0 drift).
+                // Natural anterior-to-posterior mucosal zipper taper when FoldDamping > 0.
                 let ap_stiff = 1.0 - 0.14 * ap_w * ap_u;
                 let ap_mass = 1.0 + 0.14 * ap_w * ap_u;
                 for k in 0..4 {

@@ -181,7 +181,7 @@ impl MovingField {
         self.passage.rotate(&r);
         rotate(&mut g.divergence, &r);
         rotate(&mut g.decay, &r);
-        (self.s, self.decay) = Self::parameters_damped(index, self.step, self.tract_damping);
+        (self.s, self.decay) = Self::parameters_damped(index, self.step, self.tract_damping, self.formant_damping);
         self.index = index;
     }
 

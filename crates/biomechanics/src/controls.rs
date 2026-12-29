@@ -166,6 +166,10 @@ controls! {
     GlottalChink:"Posterior glottal chink","%",0.,100.,0.,"Cartilaginous posterior glottal chink bypass opening (0% = legacy sealed closure, 15-45% = natural breathy female/conversational aspiration, 60-100% = whisper bypass).";
     FalseFolds:"Ventricular folds","%",0.,100.,0.,"Coupled supraglottal ventricular (false) vocal fold oscillator for Kargyraa throat singing (F0/2 subharmonic), gritty rock distortion, death metal growl, and vocal fry (0% = bit-exact off).";
     PlosiveBurst:"Plosive release burst","%",0.,200.,0.,"Velocity-triggered pressure-release stop burst transient and labiodental anterior jet radiation when a tight oral seal snaps open (0% = bit-exact off).";
+    PiriformFossa:"Piriform fossae","%",0.,200.,0.,"Passive bilateral laryngopharyngeal piriform-fossa Helmholtz side-branch cavities (station 5, ~3.35 & 4.25 kHz antiresonance dip; 0% = bit-exact off).";
+    FormantDamping:"F3/F4 mucosal damping","%",0.,200.,0.,"Hawks-Miller / Fujimura-Lindqvist physiological 1.5-4.5 kHz mucosal and viscous-thermal formant bandwidth broadening in Moving 3D (0% = bit-exact off).";
+    SkullBaffle:"Spherical skull baffle","%",0.,200.,0.,"Calibrated 18.8 cm Rayleigh spherical skull baffle step and aperture piston warmth on oral far-field radiation (0% = v35 baseline).";
+    AcousticSpace:"Near-field space","%",0.,100.,0.,"Passive near-field torso bounce and quiet vocal-booth early image-source boundary reflections (0% = anechoic free-field, bit-exact off).";
 }
 pub const N: usize = SPECS.len();
 

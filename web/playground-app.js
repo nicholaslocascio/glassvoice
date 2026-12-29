@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "Pure 3D v29 + Studio" : (res.quality === "hd" ? "Pure 3D v29 (7.0 MB)" : "Fast 3.2 MB v29");
+        const qTag = res.quality === "studio" ? "Pure 3D v30 + Studio" : (res.quality === "hd" ? "Pure 3D v30 (7.0 MB)" : "Fast 3.2 MB v30");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;

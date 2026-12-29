@@ -15,6 +15,9 @@ pub(super) struct Coupling {
     pub(super) nasal: Vector,
     pub(super) radiate: Vector,
     pub(super) mean_mode: Vector,
+    pub(super) pf_vec: Vector,
+    pub(super) pf_drive: Vector,
+    pub(super) pf_gain: f64,
     pub(super) compliance: f64,
     pub(super) mobility: f64,
     pub(super) admittance: f64,
@@ -34,6 +37,8 @@ impl Coupling {
             &mut self.nasal,
             &mut self.radiate,
             &mut self.mean_mode,
+            &mut self.pf_vec,
+            &mut self.pf_drive,
         ] {
             *x = mul(r, x);
         }
@@ -67,11 +72,14 @@ impl Coupling {
             (&mut self.nasal, &other.nasal),
             (&mut self.radiate, &other.radiate),
             (&mut self.mean_mode, &other.mean_mode),
+            (&mut self.pf_vec, &other.pf_vec),
+            (&mut self.pf_drive, &other.pf_drive),
         ] {
             for i in 0..N {
                 x[i] = f(x[i], y[i]);
             }
         }
+        self.pf_gain = f(self.pf_gain, other.pf_gain);
         self.compliance = f(self.compliance, other.compliance);
         self.mobility = f(self.mobility, other.mobility);
         self.admittance = f(self.admittance, other.admittance);

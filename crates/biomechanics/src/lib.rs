@@ -243,6 +243,9 @@ pub struct Voice {
     dc_k: f64,
     dc_prev: f64,
     glottal_return: f64,
+    space_buf: Box<[f64; 1024]>,
+    space_pos: usize,
+    space_lp: f64,
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -307,6 +310,8 @@ impl Voice {
             // would inject a spurious pulse from the swept volume.
             let mut field = Box::new(MovingField::frozen(index, fs, &shape, None));
             field.set_damping(controls.fraction(TractDamping));
+            field.set_formant_damping(controls.fraction(FormantDamping));
+            field.set_skull_baffle(controls.fraction(SkullBaffle));
             field.allow_motion();
             field
         });
@@ -349,6 +354,9 @@ impl Voice {
             dc_prev: 0.,
             dc_k: exp(-2. * PI * 30. / rate),
             glottal_return: 0.,
+            space_buf: Box::new([0.; 1024]),
+            space_pos: 0,
+            space_lp: 0.,
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -714,6 +722,9 @@ impl Voice {
             );
             if let Some(project) = &mut self.spatial {
                 project.set_damping(c.fraction(TractDamping));
+                project.set_formant_damping(c.fraction(FormantDamping));
+                project.set_skull_baffle(c.fraction(SkullBaffle));
+                project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
                 project.set_jets(
@@ -910,7 +921,26 @@ impl Voice {
                         self.wall_dc = wall - self.wall_dc_prev + self.dc_k * self.wall_dc;
                         self.wall_dc_prev = wall;
                     }
-                    let heard = self.dc + self.filtered.fraction(WallSound) * self.wall_dc;
+                    let mut heard = self.dc + self.filtered.fraction(WallSound) * self.wall_dc;
+                    let space = self.filtered.fraction(AcousticSpace);
+                    if space > 0. {
+                        // v36: Passive near-field chest/shoulder torso bounce (0.75 ms) and quiet
+                        // studio vocal-booth early image-source boundary reflections (2.3-18.7 ms,
+                        // soft-wall damped ~4.2 kHz, zero feedback -> unconditionally stable).
+                        let pos = self.space_pos;
+                        self.space_buf[pos] = heard;
+                        self.space_pos = (pos + 1) & 1023;
+                        const TAPS_MS: [f64; 6] = [0.75, 2.31, 4.87, 8.73, 13.41, 18.67];
+                        const GAINS: [f64; 6] = [0.032, -0.026, 0.021, -0.017, 0.013, -0.010];
+                        let mut refl = 0.0;
+                        for (t_ms, g) in TAPS_MS.iter().zip(GAINS.iter()) {
+                            let d = ((t_ms * 1e-3 * self.output_rate).round() as usize).clamp(1, 1023);
+                            refl += g * self.space_buf[(pos + 1024 - d) & 1023];
+                        }
+                        let a_wall = 1. - exp(-2. * PI * 4200. / self.output_rate);
+                        self.space_lp += a_wall * (refl - self.space_lp);
+                        heard += space.clamp(0., 1.) * self.space_lp;
+                    }
                     *sample = Self::bounded_output(heard);
                     self.rms2 += (f64::from(*sample) * f64::from(*sample) - self.rms2)
                         * (35. / self.output_rate);
@@ -1458,6 +1488,58 @@ mod return_phase_tests {
         assert!(
             f0_0 > 60. && f0_1 > 60. && (f0_1 - f0_0).abs() / f0_0 < 0.15,
             "v33 zipper/baffle shifted F0 unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
+        );
+    }
+
+    #[test]
+    fn v36_piriform_formant_damping_skull_baffle_and_space_are_passive_and_finite() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(JetGlottis, 18.);
+        base.set(JetWake, 100.);
+        base.set(JetClarity, 175.);
+        base.set(ReturnPhase, 58.);
+        base.set(TractDamping, 20.);
+        base.set(ContactDamping, 80.);
+
+        let mut v36 = base.clone();
+        v36.set(PiriformFossa, 100.);
+        v36.set(FormantDamping, 100.);
+        v36.set(SkullBaffle, 100.);
+        v36.set(AcousticSpace, 80.);
+
+        let mut v0a = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut v0b = Voice::new(48000., Solver::Spatial, base);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v36);
+        v0a.preview();
+        v0b.preview();
+        v1.preview();
+        let mut b0a = vec![0f32; 14400];
+        let mut b0b = vec![0f32; 14400];
+        let mut b1 = vec![0f32; 14400];
+        v0a.render(&mut b0a);
+        v0b.render(&mut b0b);
+        v1.render(&mut b1);
+        assert_eq!(b0a, b0b, "v36 controls at 0% must be deterministic");
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms0 = (b0a[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms0 > 1e-3 && rms1 > 1e-3, "rms0={rms0}, rms1={rms1}");
+        let diff: f64 = b0a[4800..]
+            .iter()
+            .zip(&b1[4800..])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 9600.;
+        assert!(diff > 1e-3, "v36 physics had negligible effect: diff={diff}");
+        let f0_0 = v0a.meter.f0;
+        let f0_1 = v1.meter.f0;
+        assert!(
+            f0_0 > 60. && f0_1 > 60. && (f0_1 - f0_0).abs() / f0_0 < 0.05,
+            "v36 piriform/damping shifted F0 unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
         );
     }
 }
