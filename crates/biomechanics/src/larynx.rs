@@ -18,6 +18,8 @@ pub struct Joints {
     pub tension: [f64; 5],
     /// Recruitment after the inhalation reflex.
     pub activation: [f64; 5],
+    /// v49: Optional Titze-Hunter (2007) physiological TA isometric force scaling (0 = bit-exact legacy 0.94 N).
+    pub ta_scale: f64,
 }
 
 const THYROID: f64 = 14.;
@@ -111,8 +113,10 @@ impl Joints {
             let mut iso = [0.; 5];
             let mut compliance = [0.; 5];
             for (i, (length, jac)) in path.into_iter().enumerate() {
+                let ta_mul = if i == 1 { 1. + self.ta_scale } else { 1. };
                 iso[i] = excitation[i]
                     * [2.24, 0.94, 1.25, 0.84, 2.22][i]
+                    * ta_mul
                     * active(length / optimal[i], 0.);
                 for k in 0..4 {
                     compliance[i] += jac[k] * jac[k] * adm[k] / optimal[i];

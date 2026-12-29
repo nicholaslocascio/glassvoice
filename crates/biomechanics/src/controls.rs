@@ -208,6 +208,9 @@ controls! {
     PeriodReturn:"Fant R_a period return","%",0.,200.,0.,"Fant (1995) dimensionless glottal return-phase scaling R_a = T_a / T_0 with pitch period T_0 so low-F0 baritone and phrase-final/sad phonation decelerates smoothly without 2-4 kHz buzz (0% = bit-exact v47).";
     BaffleRelief:"Head+torso baffle depth","%",0.,150.,0.,"Chu-Warnock (2002) adult head+neck+torso diffraction baffle step relief relaxing the floating-sphere -5.2 dB cut below 520 Hz to restore natural 250-500 Hz chest/low-F1 resonance (0% = bit-exact v47).";
     ChestRad:"Subglottal chest wall","%",0.,200.,0.,"Sundberg (1983) / Fant (1960) passive subglottal tracheal & sternum wall acoustic radiation (55-195 Hz) driven directly by physical tracheal pressure oscillation during voiced phonation (0% = bit-exact v47).";
+    ChestLarynx:"Titze chest TA larynx","%",0.,200.,0.,"Titze & Hunter (2007) physiological TA isometric force capacity and vocalis medial-inferior convergence restoring clean closed-phase chest phonation and rich F1/F2 resonance (0% = bit-exact v48).";
+    GlottalTexture:"Glottal open-phase air","%",0.,200.,0.,"Klatt & Klatt (1990) F0-synchronous 1.45-5.2 kHz glottal-open-phase turbulent shear layer injected into the 3D epilarynx PDE to replace sterile metallic harmonics with organic human vocal air (0% = bit-exact v48).";
+    OrganicFolds:"Organic fold micro-jitter","%",0.,200.,0.,"Physiological bilateral vocal-fold micro-asymmetry, cycle-to-cycle mucosal tension jitter, and low-pressure phrase-final cover slackening for natural human vocal fry/creak (0% = bit-exact v48).";
 }
 pub const N: usize = SPECS.len();
 

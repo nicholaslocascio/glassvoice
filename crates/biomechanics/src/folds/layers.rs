@@ -219,8 +219,36 @@ impl Folds {
         // The isolated four-mass benchmark keeps its original constants.
         // The live model scales elastic and viscous forces, leaving the
         // pressure load, geometry and tension-dependent inertia untouched.
-        let elastic = if BENCH { 1. } else { self.elastic };
-        let viscous = if BENCH { 1. } else { self.viscous };
+        let (elastic, viscous, q_eff, asym_add) = if BENCH {
+            (1., 1., q, 0.)
+        } else if self.organic > 0. {
+            // v49: Physiological bilateral vocal-fold micro-asymmetry, cycle-to-cycle
+            // mucosal tension micro-jitter (tau ~ 7 ms), and low-pressure vocal-fry /
+            // phrase-final cover slackening (subglottal dp < 450 Pa while adducted).
+            let of = self.organic.clamp(0., 2.);
+            let mem = exp(-dt / 0.007);
+            // Lightweight Copy-safe xorshift32 uniform-to-approx-normal draw (unit variance)
+            let mut s = if self.organic_seed == 0 { 0x9e37_79b9 } else { self.organic_seed };
+            let mut next_u = || {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                (s as f64) * (1.0 / 4294967296.0) - 0.5
+            };
+            let z = (next_u() + next_u() + next_u() + next_u()) * 1.7320508075688772;
+            self.organic_seed = s;
+            self.organic_jitter = mem * self.organic_jitter + sqrt(1. - mem * mem) * z;
+            let q_jit = q * (1. + 0.008 * of * self.organic_jitter.clamp(-2.5, 2.5)).clamp(0.94, 1.06);
+            let fry_p = chimera::math::smoothstep(350., 130., dp.max(0.));
+            let fry_g = chimera::math::smoothstep(0.85, 0.25, p.gap_mm);
+            let fry_w = fry_p * fry_g * of.min(1.5);
+            let e_eff = self.elastic * (1. - 0.22 * fry_w).max(0.62);
+            let v_eff = self.viscous * sqrt((1. - 0.22 * fry_w).max(0.62));
+            let asym = 0.011 * of + 0.035 * fry_w;
+            (e_eff, v_eff, q_jit, asym)
+        } else {
+            (self.elastic, self.viscous, q, 0.)
+        };
         let mut aperture = 0.;
         let surface_mix = if BENCH { 0. } else { self.surface_fraction };
         let mut previous = [0.; 3];
@@ -322,7 +350,8 @@ impl Folds {
                 load += pressure[k] + recruitment * contact[k];
             }
             for (side, edge) in strip.into_iter().enumerate() {
-                let factor = q * (1. + if side == 0 { p.asymmetry } else { -p.asymmetry });
+                let asym_tot = (p.asymmetry + asym_add).clamp(-0.35, 0.35);
+                let factor = q_eff * (1. + if side == 0 { asym_tot } else { -asym_tot });
                 let x = INDEX.map(|k| edge.x[k]);
                 let v = INDEX.map(|k| edge.v[k]);
                 let mut force = [0.; 4];

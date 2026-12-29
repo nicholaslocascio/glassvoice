@@ -58,6 +58,9 @@ pub(crate) struct Wake {
     lp: f64,
     air_hp: f64,
     air_hp2: f64,
+    tex_hp1: f64,
+    tex_hp2: f64,
+    tex_lp: f64,
 }
 
 impl Wake {
@@ -70,6 +73,9 @@ impl Wake {
             lp: 0.,
             air_hp: 0.,
             air_hp2: 0.,
+            tex_hp1: 0.,
+            tex_hp2: 0.,
+            tex_lp: 0.,
         }
     }
 
@@ -117,11 +123,12 @@ impl Wake {
         clarity: f64,
         chink_area: f64,
     ) -> f64 {
-        self.pressure_shaped_sync(dt, flow, folds, drop, receiver, level, clarity, chink_area, 0., 0.)
+        self.pressure_shaped_sync(dt, flow, folds, drop, receiver, level, clarity, chink_area, 0., 0., 0.)
     }
 
-    /// Full-band 48 kHz glottal wake with posterior chink bypass and optional Klatt (1990)
-    /// F0-synchronous glottal-open-phase aspiration modulation (`chink_sync == 0` is bit-exact).
+    /// Full-band 48 kHz glottal wake with posterior chink bypass, optional Klatt (1990)
+    /// F0-synchronous glottal-open-phase aspiration modulation (`chink_sync == 0` is bit-exact),
+    /// and optional v49 1.45-5.2 kHz open-phase glottal texture (`glottal_texture == 0` is bit-exact).
     #[inline]
     #[allow(clippy::too_many_arguments)]
     pub fn pressure_shaped_sync(
@@ -136,6 +143,7 @@ impl Wake {
         chink_area: f64,
         chink_sync: f64,
         modal_breath: f64,
+        glottal_texture: f64,
     ) -> f64 {
         let area = folds.area_cm2 + chink_area;
         let fullband = clarity > 0. || chink_area > 0.;
@@ -152,6 +160,9 @@ impl Wake {
             self.lp = 0.;
             self.air_hp = 0.;
             self.air_hp2 = 0.;
+            self.tex_hp1 = 0.;
+            self.tex_hp2 = 0.;
+            self.tex_lp = 0.;
             return 0.;
         }
         let width = folds.hydraulic_width_cm.max(1e-4);
@@ -251,7 +262,25 @@ impl Wake {
         } else {
             1.
         };
-        level * gain * onset * momentum * eddy * sync_mod
+        let base_wake = level * gain * onset * momentum * eddy * sync_mod;
+        if glottal_texture > 0. && chink_w < 0.50 {
+            // v49: Klatt & Klatt (1990) / Hillenbrand (1994) F0-synchronous 1.45-5.2 kHz
+            // glottal-open-phase turbulent shear layer injected into the 3D epilarynx PDE
+            // so F2/F3/F4 naturally filter the vocal air texture and melt sterile harmonic buzz.
+            let a_thp = 1. - chimera::math::exp(-2. * chimera::math::PI * 1450. * dt);
+            let a_tlp = 1. - chimera::math::exp(-2. * chimera::math::PI * 5200. * dt);
+            self.tex_hp1 += a_thp * (eddy_raw - self.tex_hp1);
+            let h1 = eddy_raw - self.tex_hp1;
+            self.tex_hp2 += a_thp * (h1 - self.tex_hp2);
+            let h2 = h1 - self.tex_hp2;
+            self.tex_lp += a_tlp * (h2 - self.tex_lp);
+            let modal_guard = 1. - chink_w / 0.50;
+            let open_pulse = folds.area_cm2 / (folds.area_cm2 + 0.038);
+            let tex_gain = 0.14 * glottal_texture.clamp(0., 2.0) * modal_guard * open_pulse * open_pulse;
+            base_wake + level * tex_gain * onset * momentum * self.tex_lp
+        } else {
+            base_wake
+        }
     }
 }
 

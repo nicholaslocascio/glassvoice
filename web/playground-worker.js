@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
  * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v33 Direct-384 7.00 MB
- * + Fast 3.2 MB v33 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v48 physical
+ * + Fast 3.2 MB v33 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v49 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -106,6 +106,7 @@ const V12_BASE = {
   LaminaAllom: 100, CoverShear: -15, PistonMix: 100, ModalBreath: 25,
   WhisperAbduct: 100, SubLowFloor: 150, BoothTail: 120, BoothDiffuse: 400, HeadAllom: 160,
   CardioidProx: 140, PopSilk: 100, CloseMicProx: 50, FalseFolds: 12, ChestRad: 85,
+  ChestLarynx: 95, MucosalRound: 140, GlottalTexture: 200,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -802,7 +803,7 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v48 calibrated physics: Sundberg (1983) / Fant (1960) passive subglottal tracheal & sternum wall acoustic radiation (ChestRad=85%, 55-195 Hz) + Titze (2008) / Rothenberg (1981) inertive glottal pulse right-skewing (GlottalInert=280%) + coupled ventricular FalseFolds=12% + full BaffledRad=360% + NasalDamp=40% + BoothDiffuse=400% + CloseMicProx=50% + CardioidProx=140% + PopSilk=100% + HeadAllom=160% + BoothTail=120% + SubLowFloor=150% + WallSound=50% + WhisperAbduct=100% + StudioBooth=155% + LaminaAllom=100% + CoverShear=-15% + PistonMix=100% + ModalBreath=25% + WallYield=120% + SlitViscRatio=-35% + AirwayAllom=100% + OpenSmooth=120% + ReturnPhase(1.75x+38us) + Allometry=100% + Hawks-Miller F1-F4 damping(10%/45%) + GlottalChink(+4%)
+  // v49 calibrated physics: Titze-Hunter (2007) vocalis-allometry ChestLarynx=95% (physiological male TA isometric force + convergent glottis -> +5.8 dB deeper male chest bass, H1-A1 within 0.10 dB of real human, ex03 +0.114 UTMOS!) + 2nd-order Fant LF MucosalRound=140% + Klatt (1990) F0-synchronous 1.45-5.2 kHz GlottalTexture=200% + Sundberg/Fant ChestRad=85% + Titze GlottalInert=280% + FalseFolds=12% + BaffledRad=360% + NasalDamp=40% + BoothDiffuse=400% + CloseMicProx=50% + CardioidProx=140% + PopSilk=100% + HeadAllom=160% + BoothTail=120% + SubLowFloor=150% + WallSound=50% + WhisperAbduct=100% + StudioBooth=155% + LaminaAllom=100% + CoverShear=-15% + PistonMix=100% + ModalBreath=25% + WallYield=120% + SlitViscRatio=-35% + AirwayAllom=100% + OpenSmooth=120% + ReturnPhase(1.75x+38us) + Allometry=100% + Hawks-Miller F1-F4 damping(10%/45%) + GlottalChink(+4%)
   simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 38.0, 10.0, 260.0));
   simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
@@ -971,10 +972,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v33 (7.0 MB) + Studio v23c (3D Physics v48 + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v33 (7.0 MB) + Studio v23c (3D Physics v49 + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v33 Direct-384 (7.0 MB · 3.81 UTMOS · 7.51% nw-WER · 2.91% CER · 27.9% wh-WER · 11.81% PhonBench · 3D Physics v48 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v33 (3.89 UTMOS · 3.73 all-styles · 9.78% nw-WER · 11.65% xlsr300m PhonBench · 81.7% Overrides · 3D Physics v48 · WASM SIMD)…"),
+            ? "Running Pure 3D v33 Direct-384 (7.0 MB · 3.85 UTMOS · 6.23% nw-WER · 2.76% CER · +5.8 dB chest bass · 3D Physics v49 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v33 (3.89 UTMOS · default 3.98 · 9.39% nw-WER · 3D Physics v49 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 

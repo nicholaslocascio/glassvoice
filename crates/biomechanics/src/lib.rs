@@ -421,6 +421,7 @@ impl Voice {
             interval: (rate / 12000.).round().max(1.) as u32,
         };
         this.folds.scale = initial_size;
+        this.folds.organic_seed = (0x9e37_79b9u32 ^ seed).max(1);
         this.folds.posture.thickness_mm *= this.controls.fraction(FoldBulk);
         this.control();
         this.airway.net.snap_to_targets();
@@ -654,7 +655,27 @@ impl Voice {
         self.folds.cover_shear = c.fraction(CoverShear) + histo_shear;
         self.folds.abduct_unload = 0.55 * pca_abduct;
         self.folds.body_load = c.fraction(BodyLoad);
-        self.folds.set_convergence(c[FoldTaper]);
+        let cl = c.fraction(ChestLarynx).clamp(0., 2.);
+        let cl_adduct = if cl > 0. {
+            cl * (1. - chimera::math::smoothstep(0.38, 0.72, c.fraction(PCA)))
+        } else {
+            0.
+        };
+        // v49: Titze & Hunter (2007) physiological TA isometric force capacity (scaled by anatomical
+        // vocalis bulk allometry: ~2.1x larger male TA cross-section vs female, smoothstep 12.2-14.0 mm)
+        // and vocalis medial-inferior convergence for clean closed-phase chest voice.
+        let male_vocalis = chimera::math::smoothstep(12.2, 14.0, c[FoldSize]);
+        self.folds.joints.ta_scale = cl_adduct * (0.12 + 0.98 * male_vocalis);
+        let cl_taper = if cl_adduct > 0. {
+            let bulge = self.folds.joints.q[3].clamp(0., 1.5);
+            cl_adduct * (0.18 + 0.82 * male_vocalis) * (5.0 + 3.0 * bulge)
+        } else {
+            0.
+        };
+        self.folds.set_convergence((c[FoldTaper] + cl_taper).clamp(-18., 16.));
+        let of_adduct = c.fraction(OrganicFolds).clamp(0., 2.)
+            * (1. - chimera::math::smoothstep(0.35, 0.65, c.fraction(PCA)));
+        self.folds.organic = of_adduct;
         self.folds.exchange = if self.spatial.is_some() {
             c.fraction(CoverFlow)
         } else {
@@ -1065,6 +1086,7 @@ impl Voice {
                         chink_area,
                         chink_sync,
                         self.filtered.fraction(ModalBreath),
+                        self.filtered.fraction(GlottalTexture),
                     ) + vf_wake;
                     let cavity_oral =
                         project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
@@ -2336,5 +2358,66 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.12, "v48 did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v49_chest_larynx_glottal_texture_and_organic_folds_are_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(FoldDrive, 1.);
+        base.set(Scan, 1.);
+        base.set(FoldSize, 15.2);
+        base.set(FoldStiffness, 78.);
+        base.set(Support, 7.6);
+        base.set(CT, 28.);
+        base.set(TA, 25.);
+        base.set(LCA, 85.);
+        base.set(IA, 86.);
+        base.set(FoldTaper, -2.5);
+        base.set(JetWake, 100.);
+        base.set(JetGlottis, 18.);
+        base.set(JetClarity, 175.);
+        base.set(GlottalChink, 6.);
+        base.set(ReturnPhase, 45.);
+        base.set(TractDamping, 20.);
+
+        let mut explicit_zero = base.clone();
+        explicit_zero.set(ChestLarynx, 0.);
+        explicit_zero.set(GlottalTexture, 0.);
+        explicit_zero.set(OrganicFolds, 0.);
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "v49 controls at 0% must be bit-exact with v48");
+
+        let mut v49 = base;
+        v49.set(ChestLarynx, 100.);
+        v49.set(GlottalTexture, 100.);
+        v49.set(OrganicFolds, 100.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v49);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        // ChestLarynx must naturally deepen male baritone F0 vs legacy weak-TA larynx
+        assert!(
+            v1.frequency() > 65. && v1.frequency() < v0.frequency() - 5.,
+            "ChestLarynx should deepen F0: v1={} v0={}",
+            v1.frequency(),
+            v0.frequency()
+        );
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "v49 did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }
