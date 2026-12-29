@@ -198,6 +198,8 @@ controls! {
     ThermalLoss:"Kirchhoff sqrt(f) loss","%",0.,200.,0.,"Physical Kirchhoff-Helmholtz wet-mucosa viscous-thermal boundary-layer attenuation scaling as sqrt(f) across all 3D vocal-tract acoustic modes (0% = bit-exact v39).";
     LaminaAllom:"Lamina propria allometry","%",0.,150.,0.,"Hirano (1974) / Chan-Titze (1999) smooth C1 vocal-fold lamina propria shear-modulus scaling with FoldSize: softer Reinke's space on smaller folds and firmer vocal ligament on thick baritone folds (0% = bit-exact v39).";
     WhisperAbduct:"PCA-abducted whisper","%",0.,100.,0.,"Anatomical PCA-abducted arytenoid physics (gated strictly on PCA > 74% & LCA < 22%, strictly 0% on all modal speech): restores clear F3/F4 whisper formants and suppresses spurious supraglottal buzz on abducted folds (0% = bit-exact v40).";
+    SubLowFloor:"Sub-F0 baffle floor","%",0.,150.,0.,"Relaxes the redundant 82 Hz spherical-head sub-low high-pass filter below baritone F0 (100% = 36 Hz, 150% = bypassed to the single 30 Hz DC filter) restoring missing 80-120 Hz fundamental warmth (0% = bit-exact v42).";
+    BoothTail:"Vocal-booth diffuse tail","%",0.,250.,0.,"Passive orthogonal 4-channel Hadamard FDN acoustic-foam absorption tail (RT60 ~135 ms, 2.4 kHz air/foam damping) smoothly extending StudioBooth beyond 38.7 ms (0% = bit-exact v42).";
 }
 pub const N: usize = SPECS.len();
 

@@ -254,6 +254,9 @@ pub struct Voice {
     booth_pos: usize,
     booth_lp1: f64,
     booth_lp2: f64,
+    fdn_buf: Box<[[f64; 2048]; 4]>,
+    fdn_pos: [usize; 4],
+    fdn_lp: [f64; 4],
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -377,6 +380,9 @@ impl Voice {
             booth_pos: 0,
             booth_lp1: 0.,
             booth_lp2: 0.,
+            fdn_buf: Box::new([[0.; 2048]; 4]),
+            fdn_pos: [0; 4],
+            fdn_lp: [0.; 4],
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -769,6 +775,7 @@ impl Voice {
                 project.set_torso_baffle(c.fraction(TorsoBaffle));
                 project.set_lip_diffract(c.fraction(LipDiffract));
                 project.set_thermal_loss(c.fraction(ThermalLoss));
+                project.set_sub_low_floor(c.fraction(SubLowFloor));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -1117,6 +1124,38 @@ impl Voice {
                         self.booth_lp1 += a_foam * (refl - self.booth_lp1);
                         self.booth_lp2 += a_foam * (self.booth_lp1 - self.booth_lp2);
                         heard += booth.clamp(0., 2.0) * self.booth_lp2;
+                    }
+                    let tail = self.filtered.fraction(BoothTail);
+                    if tail > 0. {
+                        // v43: Passive orthogonal 4-channel Hadamard FDN acoustic-foam late
+                        // absorption tail (RT60 ~ 135 ms, 2.4 kHz foam damping, zero comb ringing).
+                        const FDN_MS: [f64; 4] = [17.31, 23.11, 29.71, 37.93];
+                        let a_fdn = 1. - exp(-2. * PI * 2400. / self.output_rate);
+                        let mut tap = [0.0; 4];
+                        for ch in 0..4 {
+                            let d = ((FDN_MS[ch] * 1e-3 * self.output_rate).round() as usize)
+                                .clamp(1, 2047);
+                            let idx = (self.fdn_pos[ch] + 2048 - d) & 2047;
+                            let y = self.fdn_buf[ch][idx];
+                            self.fdn_lp[ch] += a_fdn * (y - self.fdn_lp[ch]);
+                            tap[ch] = self.fdn_lp[ch];
+                        }
+                        // Orthogonal 4x4 Hadamard matrix (1/2 * H_4) * feedback gain 0.42 (strictly passive)
+                        const G: f64 = 0.21;
+                        let h = [
+                            G * (tap[0] + tap[1] + tap[2] + tap[3]),
+                            G * (tap[0] - tap[1] + tap[2] - tap[3]),
+                            G * (tap[0] + tap[1] - tap[2] - tap[3]),
+                            G * (tap[0] - tap[1] - tap[2] + tap[3]),
+                        ];
+                        let drive = heard * 0.25;
+                        for ch in 0..4 {
+                            let p = self.fdn_pos[ch];
+                            self.fdn_buf[ch][p] = drive * [1., -1., 1., -1.][ch] + h[ch];
+                            self.fdn_pos[ch] = (p + 1) & 2047;
+                        }
+                        let diff_out = 0.25 * (tap[0] + tap[1] + tap[2] + tap[3]);
+                        heard += tail.clamp(0., 2.5) * 0.14 * diff_out;
                     }
                     *sample = Self::bounded_output(heard);
                     self.rms2 += (f64::from(*sample) * f64::from(*sample) - self.rms2)
@@ -1901,5 +1940,50 @@ mod return_phase_tests {
             .sum::<f64>()
             / 7200.;
         assert!(diff > 1e-5, "WhisperAbduct had negligible effect during PCA abduction: diff={diff}");
+    }
+
+    #[test]
+    fn v43_sub_low_floor_and_hadamard_booth_tail_are_passive_and_finite() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(WallYield, 120.);
+        base.set(WallSound, 50.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(StudioBooth, 155.);
+        base.set(ReturnPhase, 70.);
+
+        let mut v43 = base.clone();
+        v43.set(SubLowFloor, 150.);
+        v43.set(BoothTail, 180.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, base);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v43);
+        v0.preview();
+        v1.preview();
+        let mut b0 = vec![0f32; 14400];
+        let mut b1 = vec![0f32; 14400];
+        v0.render(&mut b0);
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let diff: f64 = b0[4800..]
+            .iter()
+            .zip(&b1[4800..])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 9600.;
+        assert!(diff > 1e-4, "v43 SubLowFloor + BoothTail had negligible effect: diff={diff}");
+        // Verify strict passivity of the Hadamard FDN tail when drive stops
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 24000];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[19200..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.15, "FDN tail did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }

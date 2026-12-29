@@ -173,6 +173,7 @@ pub struct MovingField {
     torso_baffle: f64,
     lip_diffract: f64,
     thermal_loss: f64,
+    sub_low_floor: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
@@ -307,6 +308,9 @@ impl MovingField {
     pub fn set_lip_diffract(&mut self, lip_diffract: f64) {
         self.lip_diffract = lip_diffract.clamp(0., 2.);
     }
+    pub fn set_sub_low_floor(&mut self, sub_low_floor: f64) {
+        self.sub_low_floor = sub_low_floor.clamp(0., 1.5);
+    }
     pub fn set_thermal_loss(&mut self, thermal_loss: f64) {
         let tl = thermal_loss.clamp(0., 2.);
         if (tl - self.thermal_loss).abs() > 1e-9 {
@@ -364,6 +368,7 @@ impl MovingField {
             torso_baffle: 0.,
             lip_diffract: 0.,
             thermal_loss: 0.,
+            sub_low_floor: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
@@ -876,10 +881,16 @@ impl MovingField {
             let step_depth = (0.45 + 0.16 * sb + 0.08 * mp + 0.14 * tb).clamp(0.45, 0.72);
             let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
-            let f_sub = 82. + 48. * sb.min(1.5) + 22. * tb.min(1.2);
+            let f_sub_base = (82. - 46. * self.sub_low_floor.min(1.0)).max(22.);
+            let f_sub = f_sub_base + 48. * sb.min(1.5) + 22. * tb.min(1.2);
             let a_sub = 1. - chimera::math::exp(-2. * PI * f_sub * self.step);
             self.baffle_hi += a_sub * (skull_baffled - self.baffle_hi);
-            let hp1 = skull_baffled - skull_mix * self.baffle_hi;
+            let hp_keep = if self.sub_low_floor > 1.0 {
+                (1. - 2. * (self.sub_low_floor - 1.0)).clamp(0., 1.)
+            } else {
+                1.
+            };
+            let hp1 = skull_baffled - (skull_mix * hp_keep) * self.baffle_hi;
             let hp_out = if sb > 0. || tb > 0. {
                 let f_sub2 = if tb > 0. {
                     (80. + 28. * tb).clamp(80., 125.)
