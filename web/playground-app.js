@@ -612,7 +612,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=43");
+        const resp = await fetch("live-sim.wasm?v=44");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();

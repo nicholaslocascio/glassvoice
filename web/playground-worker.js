@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
  * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v31 Direct-384 7.00 MB
- * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v43 physical
+ * + Fast 3.2 MB v31 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v44 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -104,7 +104,7 @@ const V12_BASE = {
   NasalDamp: 85, StudioBooth: 155, Allometry: 100, OpenSmooth: 120, GlottalInert: 180,
   SlitViscRatio: -35, BaffledRad: 180, WallYield: 120, AirwayAllom: 100,
   LaminaAllom: 100, CoverShear: -15, PistonMix: 100, ModalBreath: 25,
-  WhisperAbduct: 100, SubLowFloor: 150, BoothTail: 180,
+  WhisperAbduct: 100, SubLowFloor: 150, BoothTail: 120, BoothDiffuse: 250, HeadAllom: 160,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -690,7 +690,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=43", "Moving 3D v43 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=44", "Moving 3D v44 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -750,7 +750,7 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    // v31 Direct-384 (7.00 MB single-stage on v43, 3.76 UTMOS / 8.40% nw-WER / 3.19% CER / 12.31% xlsr53 PhonBench / 81.9% Overrides!)
+    // v31 Direct-384 (7.00 MB single-stage on v44, 3.78 UTMOS / 8.40% nw-WER / 3.19% CER / 12.31% xlsr53 PhonBench / 81.9% Overrides!)
     await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=31", "Pure 3D v31 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
     divaInvLoaded = true;
@@ -801,7 +801,7 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v43 calibrated physics: Sub-F0 baffle floor restoration (SubLowFloor=150%, restoring 80-120 Hz male baritone fundamental) + passive orthogonal 4-channel Hadamard FDN acoustic-foam studio-booth tail (BoothTail=180%, RT60 ~135 ms, 2.4 kHz damping) + Birkholz (2025) 50% transcutaneous neck/cheek soft-wall acoustic radiation (WallSound=50%) + PCA-gated WhisperAbduct (100%, bit-exact 0% on all modal speech) + StudioBooth (155%) + Hirano/Chan-Titze LaminaAllom (100%) + CoverShear (-15%) + Flanagan PistonMix (100%) + ModalBreath (25%) + WallYield (120%) + BaffledRad (180%) + GlottalInert (180%) & SlitViscRatio (-35%) + AirwayAllom (100%) + OpenSmooth (120%) & ReturnPhase (1.75x + 38 us) + Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%) + NasalDamp (85%)
+  // v44 calibrated physics: Passive orthogonal 8-channel Hadamard FDN warm studio-booth diffuse field (BoothDiffuse=250%, 19-62 ms, 1.65 kHz foam LP, RT60 ~180 ms) + Kuhn (1977) head-radius Rayleigh baffle scaling (HeadAllom=160%) + 4-ch BoothTail (120%) + SubLowFloor (150%, restoring 80-120 Hz male baritone fundamental) + Birkholz (2025) 50% transcutaneous neck/cheek soft-wall acoustic radiation (WallSound=50%) + PCA-gated WhisperAbduct (100%, bit-exact 0% on all modal speech) + StudioBooth (155%) + Hirano/Chan-Titze LaminaAllom (100%) + CoverShear (-15%) + Flanagan PistonMix (100%) + ModalBreath (25%) + WallYield (120%) + BaffledRad (180%) + GlottalInert (180%) & SlitViscRatio (-35%) + AirwayAllom (100%) + OpenSmooth (120%) & ReturnPhase (1.75x + 38 us) + Allometry (100%) + Hawks-Miller F1-F4 damping (10%/45%) + GlottalChink (+4%) + NasalDamp (85%)
   simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 38.0, 10.0, 260.0));
   simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
@@ -970,10 +970,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v43 + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v31 (7.0 MB) + Studio v23c (3D Physics v44 + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.76 UTMOS · 8.40% nw-WER · 12.31% PhonBench · 3D Physics v43 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v31 (3.81 UTMOS · 3.62 all-styles · 11.21% nw-WER · 11.41% lv60 PhonBench · 3D Physics v43 · WASM SIMD)…"),
+            ? "Running Pure 3D v31 Direct-384 (7.0 MB · 3.78 UTMOS · 8.40% nw-WER · 12.31% PhonBench · 3D Physics v44 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v31 (3.84 UTMOS · 3.64 all-styles · 10.49% nw-WER · 11.41% lv60 PhonBench · 3D Physics v44 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 

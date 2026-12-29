@@ -174,6 +174,8 @@ pub struct MovingField {
     lip_diffract: f64,
     thermal_loss: f64,
     sub_low_floor: f64,
+    head_allom: f64,
+    head_scale: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
@@ -311,6 +313,10 @@ impl MovingField {
     pub fn set_sub_low_floor(&mut self, sub_low_floor: f64) {
         self.sub_low_floor = sub_low_floor.clamp(0., 1.5);
     }
+    pub fn set_head_allom(&mut self, head_allom: f64, fold_size_mm: f64) {
+        self.head_allom = head_allom.clamp(0., 2.);
+        self.head_scale = (14.5 / fold_size_mm.max(8.0)).clamp(0.90, 1.38);
+    }
     pub fn set_thermal_loss(&mut self, thermal_loss: f64) {
         let tl = thermal_loss.clamp(0., 2.);
         if (tl - self.thermal_loss).abs() > 1e-9 {
@@ -369,6 +375,8 @@ impl MovingField {
             lip_diffract: 0.,
             thermal_loss: 0.,
             sub_low_floor: 0.,
+            head_allom: 0.,
+            head_scale: 1.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
@@ -869,16 +877,27 @@ impl MovingField {
             // <300 Hz boom down while lifting 300-800 Hz F1 body cleanly. Bit-exact when 0.
             let mp = self.mic_proximity.clamp(0., 2.);
             let tb = self.torso_baffle.clamp(0., 1.5);
-            let f_step = if tb > 0. {
+            let f_step_base = if tb > 0. {
                 (520. - 245. * tb.min(1.1)).clamp(230., 520.)
             } else if sb > 0. {
                 520. - 140. * sb.min(1.2)
             } else {
                 520.
             };
+            let ha = self.head_allom;
+            let f_step = if ha > 0. {
+                (f_step_base * (1. + ha * (self.head_scale - 1.))).clamp(220., 900.)
+            } else {
+                f_step_base
+            };
             let a_step = 1. - chimera::math::exp(-2. * PI * f_step * self.step);
             self.baffle_lo += a_step * (radiated - self.baffle_lo);
-            let step_depth = (0.45 + 0.16 * sb + 0.08 * mp + 0.14 * tb).clamp(0.45, 0.72);
+            let ha_depth = if ha > 0. {
+                0.08 * ha * (self.head_scale - 1.).max(0.)
+            } else {
+                0.
+            };
+            let step_depth = (0.45 + 0.16 * sb + 0.08 * mp + 0.14 * tb + ha_depth).clamp(0.45, 0.72);
             let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
             let f_sub_base = (82. - 46. * self.sub_low_floor.min(1.0)).max(22.);

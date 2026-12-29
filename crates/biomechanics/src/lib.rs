@@ -257,6 +257,9 @@ pub struct Voice {
     fdn_buf: Box<[[f64; 2048]; 4]>,
     fdn_pos: [usize; 4],
     fdn_lp: [f64; 4],
+    fdn8_buf: Box<[[f64; 4096]; 8]>,
+    fdn8_pos: [usize; 8],
+    fdn8_lp: [f64; 8],
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -383,6 +386,9 @@ impl Voice {
             fdn_buf: Box::new([[0.; 2048]; 4]),
             fdn_pos: [0; 4],
             fdn_lp: [0.; 4],
+            fdn8_buf: Box::new([[0.; 4096]; 8]),
+            fdn8_pos: [0; 8],
+            fdn8_lp: [0.; 8],
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -776,6 +782,7 @@ impl Voice {
                 project.set_lip_diffract(c.fraction(LipDiffract));
                 project.set_thermal_loss(c.fraction(ThermalLoss));
                 project.set_sub_low_floor(c.fraction(SubLowFloor));
+                project.set_head_allom(c.fraction(HeadAllom), c[FoldSize]);
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -1156,6 +1163,49 @@ impl Voice {
                         }
                         let diff_out = 0.25 * (tap[0] + tap[1] + tap[2] + tap[3]);
                         heard += tail.clamp(0., 2.5) * 0.14 * diff_out;
+                    }
+                    let tail8 = self.filtered.fraction(BoothDiffuse);
+                    if tail8 > 0. {
+                        // v44c: Passive orthogonal 8-channel Hadamard FDN studio-booth diffuse
+                        // absorption field (19-62 ms prime delays, 1.65 kHz foam LP, RT60 ~180 ms).
+                        const FDN8_MS: [f64; 8] = [19.13, 23.81, 29.03, 35.17, 41.77, 48.13, 54.71, 61.73];
+                        let a_fdn8 = 1. - exp(-2. * PI * 1650. / self.output_rate);
+                        let mut tap = [0.0; 8];
+                        for ch in 0..8 {
+                            let d = ((FDN8_MS[ch] * 1e-3 * self.output_rate).round() as usize)
+                                .clamp(1, 4095);
+                            let idx = (self.fdn8_pos[ch] + 4096 - d) & 4095;
+                            let y = self.fdn8_buf[ch][idx];
+                            self.fdn8_lp[ch] += a_fdn8 * (y - self.fdn8_lp[ch]);
+                            tap[ch] = self.fdn8_lp[ch];
+                        }
+                        // Fast 8x8 Walsh-Hadamard transform (orthogonal H_8 / sqrt(8) * 0.48)
+                        let mut w = tap;
+                        for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7)] {
+                            let (u, v) = (w[a], w[b]);
+                            w[a] = u + v;
+                            w[b] = u - v;
+                        }
+                        for (a, b) in [(0, 2), (1, 3), (4, 6), (5, 7)] {
+                            let (u, v) = (w[a], w[b]);
+                            w[a] = u + v;
+                            w[b] = u - v;
+                        }
+                        for (a, b) in [(0, 4), (1, 5), (2, 6), (3, 7)] {
+                            let (u, v) = (w[a], w[b]);
+                            w[a] = u + v;
+                            w[b] = u - v;
+                        }
+                        const G8: f64 = 0.48 / std::f64::consts::SQRT_2 * 0.5;
+                        let drive = heard * 0.25;
+                        for ch in 0..8 {
+                            let p = self.fdn8_pos[ch];
+                            let sgn = if ch & 1 == 0 { 1. } else { -1. };
+                            self.fdn8_buf[ch][p] = drive * sgn + G8 * w[ch];
+                            self.fdn8_pos[ch] = (p + 1) & 4095;
+                        }
+                        let diff_out = 0.125 * (tap[0] + tap[1] + tap[2] + tap[3] + tap[4] + tap[5] + tap[6] + tap[7]);
+                        heard += tail8.clamp(0., 2.5) * 0.14 * diff_out;
                     }
                     *sample = Self::bounded_output(heard);
                     self.rms2 += (f64::from(*sample) * f64::from(*sample) - self.rms2)
@@ -1985,5 +2035,62 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[19200..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.15, "FDN tail did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v44_booth_diffuse_and_head_allom_are_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(FoldSize, 11.2);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(WallYield, 120.);
+        base.set(WallSound, 50.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(StudioBooth, 155.);
+        base.set(SubLowFloor, 150.);
+        base.set(BoothTail, 120.);
+        base.set(ReturnPhase, 70.);
+
+        let mut explicit_zero = base.clone();
+        explicit_zero.set(BoothDiffuse, 0.);
+        explicit_zero.set(HeadAllom, 0.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "BoothDiffuse=0 and HeadAllom=0 must be bit-exact");
+
+        let mut v44 = base;
+        v44.set(BoothDiffuse, 250.);
+        v44.set(HeadAllom, 160.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v44);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let diff: f64 = b0[4800..]
+            .iter()
+            .zip(&b1[4800..9600])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 4800.;
+        assert!(diff > 1e-4, "v44 BoothDiffuse + HeadAllom had negligible effect: diff={diff}");
+        // Verify strict passivity of the 8-channel Hadamard FDN when voicing stops
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "8-ch FDN did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }

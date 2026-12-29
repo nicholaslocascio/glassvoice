@@ -200,6 +200,8 @@ controls! {
     WhisperAbduct:"PCA-abducted whisper","%",0.,100.,0.,"Anatomical PCA-abducted arytenoid physics (gated strictly on PCA > 74% & LCA < 22%, strictly 0% on all modal speech): restores clear F3/F4 whisper formants and suppresses spurious supraglottal buzz on abducted folds (0% = bit-exact v40).";
     SubLowFloor:"Sub-F0 baffle floor","%",0.,150.,0.,"Relaxes the redundant 82 Hz spherical-head sub-low high-pass filter below baritone F0 (100% = 36 Hz, 150% = bypassed to the single 30 Hz DC filter) restoring missing 80-120 Hz fundamental warmth (0% = bit-exact v42).";
     BoothTail:"Vocal-booth diffuse tail","%",0.,250.,0.,"Passive orthogonal 4-channel Hadamard FDN acoustic-foam absorption tail (RT60 ~135 ms, 2.4 kHz air/foam damping) smoothly extending StudioBooth beyond 38.7 ms (0% = bit-exact v42).";
+    BoothDiffuse:"8-ch warm booth FDN","%",0.,250.,0.,"Passive orthogonal 8-channel Hadamard FDN studio-booth diffuse field (19-62 ms prime delays, 1.65 kHz acoustic-foam absorption, RT60 ~180 ms; 0% = bit-exact v43).";
+    HeadAllom:"Head-radius baffle","%",0.,200.,0.,"Kuhn (1977) anatomical head-radius Rayleigh spherical baffle scaling (f_baffle ~ c / 2pi R_head) from FoldSize balancing female 120-250 Hz F0 against 1-3 kHz oral projection (0% = bit-exact v43).";
 }
 pub const N: usize = SPECS.len();
 
