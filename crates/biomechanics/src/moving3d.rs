@@ -660,34 +660,29 @@ impl MovingField {
         self.flow = out;
         raw_y
     }
-    /// Physical aperture-dependent baffled-piston / spherical-head radiation transfer
-    /// applied to radiated oral cavity pressure (Flanagan parallel R_r || L_r transition
-    /// at ka ~ 1 from +6 dB/oct monopole to 0 dB/oct piston, plus 18 cm head-baffle
-    /// presence shelf — eliminates unphysical infinite +6 dB/oct high-frequency buzz
-    /// while preserving crisp narrow-constriction consonants!).
+    /// v35 final physical aperture-dependent Flanagan baffled-piston radiation (ka = 1) +
+    /// Rayleigh 18.8 cm spherical human skull baffle step (4π -> 2π below ~520 Hz, 0 dB
+    /// hemispherical forward projection above ~520 Hz) + sub-82 Hz free-field rolloff.
     /// Bit-exact passthrough when `tract_damping == 0`.
     #[inline]
     pub(crate) fn diffract_outlet(&mut self, pressure: f64, lip_area_mm2: f64) -> f64 {
         if self.tract_damping > 0. {
             let td = self.tract_damping.min(1.5);
-            // Instantaneous equivalent mouth radius a = sqrt(A / pi) in meters (5..20 mm).
-            // Open vowels (/a/, a ~ 15 mm) transition around ~3.8 kHz; tight sibilants/lips
-            // (a ~ 5-7 mm) stay bright up to ~8.5-10 kHz!
             let a_m = sqrt((lip_area_mm2.max(20.) * 1e-6) / PI).clamp(0.0055, 0.020);
-            let f_piston = (C / (2. * PI * a_m) * (1.25 / (1. + 0.25 * td))).clamp(3200., 11500.);
+            let f_piston = (C / (2. * PI * a_m) * (1.08 / (1. + 0.20 * td))).clamp(2900., 11200.);
             let alpha = 1. - chimera::math::exp(-2. * PI * f_piston * self.step);
             self.rad_state += alpha * (pressure - self.rad_state);
-            // Smoothly blend toward full Flanagan piston radiation as td increases (at td=0.14
-            // this tames harsh >5 kHz vowel buzz while leaving consonant air crystal clear).
-            let piston_mix = (0.65 + 0.30 * td.min(1.0)).clamp(0.65, 0.95);
+            let piston_mix = (0.72 + 0.22 * td.min(1.0)).clamp(0.72, 0.94);
             let radiated = piston_mix * self.rad_state + (1. - piston_mix) * pressure;
-            // Gentle 18 cm spherical head-baffle forward presence (0.9 - 3.0 kHz), zero comb notch!
-            let a_lo = 1. - chimera::math::exp(-2. * PI * 900. * self.step);
-            let a_hi = 1. - chimera::math::exp(-2. * PI * 3000. * self.step);
-            self.baffle_lo += a_lo * (radiated - self.baffle_lo);
-            self.baffle_hi += a_hi * (radiated - self.baffle_hi);
-            let presence = self.baffle_hi - self.baffle_lo;
-            radiated + 0.22 * td.min(1.0) * presence
+
+            let skull_mix = (td / 0.10).min(1.0);
+            let a_step = 1. - chimera::math::exp(-2. * PI * 520. * self.step);
+            self.baffle_lo += a_step * (radiated - self.baffle_lo);
+            let skull_baffled = radiated - (0.45 * skull_mix) * self.baffle_lo;
+
+            let a_sub = 1. - chimera::math::exp(-2. * PI * 82. * self.step);
+            self.baffle_hi += a_sub * (skull_baffled - self.baffle_hi);
+            skull_baffled - skull_mix * self.baffle_hi
         } else {
             pressure
         }

@@ -802,17 +802,18 @@ impl Voice {
                 let chink_area = self.filtered.fraction(GlottalChink) * 0.06;
                 let base_area = if self.filtered[ReturnPhase] > 0. {
                     let tau_base = self.filtered[ReturnPhase] * 1e-6;
-                    // Physiological pressure-coupled return phase (Fant LF): softer subglottal
-                    // drive (phrase ends, unstressed syllables) decelerates the mucosal cover
-                    // more gently (longer T_a -> warmer voice), while loud drive stays crisp.
+                    // v35 physiological Fant LF return phase T_a: softer subglottal drive OR
+                    // lighter posterior adduction (higher GlottalChink) decelerates the mucosal
+                    // cover more gently (longer T_a -> warmer voice), while loud nuclei stay crisp.
                     let p_norm = (net.sub() / 700.0).clamp(0.28, 2.0);
-                    let tau = tau_base * (0.75 + 0.25 / p_norm).clamp(0.82, 1.65);
+                    let chink_soft = 1.0 + 0.55 * self.filtered.fraction(GlottalChink).clamp(0.0, 1.0);
+                    let tau = tau_base * chink_soft * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
                     // Asymmetric mucosal zipping: compliant closure follows T_a,
-                    // while gentle opening rounding (0.28 * T_a) removes opening slope-kink buzz.
+                    // while gentle opening rounding (0.24 * T_a) removes opening slope-kink buzz.
                     let alpha = if raw_area < self.glottal_return {
                         1. - exp(-dt / tau)
                     } else {
-                        1. - exp(-dt / (0.28 * tau).max(dt * 0.5))
+                        1. - exp(-dt / (0.24 * tau).max(dt * 0.5))
                     };
                     self.glottal_return += alpha * (raw_area - self.glottal_return);
                     self.glottal_return + chink_area

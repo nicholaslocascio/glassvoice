@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=27");
+      worker = new Worker("playground-worker.js?v=28");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "Pure 3D v27 + Studio" : (res.quality === "hd" ? "Pure 3D v27 (7.0 MB)" : "Fast 3.2 MB v26");
+        const qTag = res.quality === "studio" ? "Pure 3D v28 + Studio" : (res.quality === "hd" ? "Pure 3D v28 (7.0 MB)" : "Fast 3.2 MB v28");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;
@@ -612,7 +612,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=34");
+        const resp = await fetch("live-sim.wasm?v=35");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();

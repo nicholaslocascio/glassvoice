@@ -57,6 +57,7 @@ pub(crate) struct Wake {
     hp: f64,
     lp: f64,
     air_hp: f64,
+    air_hp2: f64,
 }
 
 impl Wake {
@@ -68,6 +69,7 @@ impl Wake {
             hp: 0.,
             lp: 0.,
             air_hp: 0.,
+            air_hp2: 0.,
         }
     }
 
@@ -129,6 +131,7 @@ impl Wake {
             self.hp = 0.;
             self.lp = 0.;
             self.air_hp = 0.;
+            self.air_hp2 = 0.;
             return 0.;
         }
         let width = folds.hydraulic_width_cm.max(1e-4);
@@ -166,14 +169,15 @@ impl Wake {
                 self.lp += a_lp * (e - self.lp);
                 e = self.lp * 2.1;
             } else {
-                // Modal pitch-synchronous glottal aspiration shear layer (>2.2 kHz):
-                // in real human voices, high-speed open-phase glottal flow generates
-                // cycle-locked upper-band air (MVF ~3.5-4.5 kHz, HNR 4-9 dB above 3.5 kHz)
-                // while keeping <2 kHz harmonics clean and resonant.
-                let a_air = 1. - chimera::math::exp(-2. * chimera::math::PI * 2200. * dt);
+                // v35 final: 2nd-order cascaded high-pass glottal aspiration shear (>3.7 kHz,
+                // -12 dB/oct protection of 1.5-3.5 kHz vocal formants) so human modal
+                // HNR stays ~6.0-7.0 dB in 1.5-3.5 kHz while >3.8 kHz carries crisp air.
+                let a_air = 1. - chimera::math::exp(-2. * chimera::math::PI * 3700. * dt);
                 self.air_hp += a_air * (e - self.air_hp);
-                let high_air = e - self.air_hp;
-                e = e * 0.55 + high_air * (2.6 * clarity.min(1.5));
+                let hp1 = e - self.air_hp;
+                self.air_hp2 += a_air * (hp1 - self.air_hp2);
+                let high_air = hp1 - self.air_hp2;
+                e = e * 0.20 + high_air * (1.20 * clarity.min(1.5));
             }
             e * (1. + 0.35 * clarity.min(1.5))
         } else {
@@ -206,8 +210,8 @@ impl Wake {
             if chink_area > 0. {
                 0.02 * (1. + 18.0 * chink_w * chink_w)
             } else {
-                // Natural modal pitch-synchronous glottal air shear
-                0.02 * (1. + 2.4 * clarity.min(1.5))
+                // Calibrated modal pitch-synchronous glottal air shear (v35)
+                0.02 * (1. + 0.55 * clarity.min(1.5))
             }
         } else {
             0.02

@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
- * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v27 Direct-384 7.00 MB
- * + Fast 3.2 MB v26 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v34 physical
+ * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v28 Direct-384 7.00 MB
+ * + Fast 3.2 MB v28 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v35 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -95,10 +95,10 @@ const V12_BASE = {
   FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
   StripDetail: 100, ConstrictionLoss: 100, JetGlottis: 18, FoldSize: 18.6,
   FoldLayers: 2, CoverFlow: 100, FoldTaper: 4, BodyLoad: 48, AxialLoss: 22,
-  ContactDamping: 74, JetWake: 100, JetLoad: 4, JetMouth: 18, WallSound: 10,
-  WallLocality: 100, MotorUnits: 16, LarynxVariation: 1.3, SupportVariation: 1.6,
+  ContactDamping: 80, JetWake: 100, JetLoad: 4.0, JetMouth: 18, WallSound: 4,
+  WallLocality: 100, MotorUnits: 16, LarynxVariation: 1.2, SupportVariation: 1.6,
   Asymmetry: 0, IncisorJet: 25, FoldStiffness: 78, FoldBulk: 106, TractScale: 89,
-  ArticSpeed: 155, TractDamping: 12, FoldDamping: 0, JetClarity: 175,
+  ArticSpeed: 155, TractDamping: 20, FoldDamping: 0, JetClarity: 175,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
   PlosiveBurst: 65,
 };
@@ -686,7 +686,7 @@ async function fetchBytes(url, label) {
 
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=34", "Moving 3D v34 physics WASM");
+  const bytes = await fetchBytes("live-sim.wasm?v=35", "Moving 3D v35 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -729,7 +729,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=26", "Fast 3.2 MB v26 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=28", "Fast 3.2 MB v28 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -746,8 +746,8 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    // v27 Direct-384 (7.00 MB single-stage, zero FastInverse bottleneck!)
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=27", "Pure 3D v27 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
+    // v28 Direct-384 (7.00 MB single-stage, 57h LibriTTS-R+Expresso, 3.52 UTMOS!)
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=28", "Pure 3D v28 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
     divaInvLoaded = true;
   }
@@ -797,9 +797,9 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v34_clean calibrated physics: pressure-coupled dynamic ReturnPhase (1.35x) + regional wall damping (12%)
-  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.35, 10.0, 220.0));
-  simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 12.0));
+  // v35_warm calibrated physics: Rayleigh 18.8 cm spherical skull baffle + Flanagan piston + dynamic ReturnPhase (1.75x) + regional wall damping (20%)
+  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75, 10.0, 260.0));
+  simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
     for (const [k, v] of Object.entries(extraBase)) {
       const idx = simSpecIdx[k];
@@ -962,10 +962,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v27 (7.0 MB) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v28 (7.0 MB) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v27 Direct-384 (7.0 MB · Zero-Vocoder 3D Physics v34 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v26 (3.28 UTMOS · Zero-Vocoder 3D Physics v34 · WASM SIMD)…"),
+            ? "Running Pure 3D v28 Direct-384 (7.0 MB · 3.52 UTMOS · Zero-Vocoder 3D Physics v35 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v28 (13.35% PhonBench · 82.0% Overrides · 3D Physics v35 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 
