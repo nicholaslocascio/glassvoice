@@ -323,6 +323,7 @@ impl Voice {
             field.set_tissue_contrast(controls.fraction(TissueContrast));
             field.set_skull_baffle(controls.fraction(SkullBaffle));
             field.set_mic_proximity(controls.fraction(MicProximity));
+            field.set_baffled_rad(controls.fraction(BaffledRad));
             field.allow_motion();
             field
         });
@@ -748,6 +749,10 @@ impl Voice {
                 project.set_tissue_contrast(c.fraction(TissueContrast));
                 project.set_skull_baffle(c.fraction(SkullBaffle));
                 project.set_mic_proximity(c.fraction(MicProximity));
+                project.set_baffled_rad(c.fraction(BaffledRad));
+                project.set_lip_rad_inert(c.fraction(LipRadInert));
+                project.set_wall_yield(c.fraction(WallYield));
+                project.set_wall_resist(c.fraction(WallResist));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -769,12 +774,16 @@ impl Voice {
                 grid.deform(&self.shape, self.control_count);
             }
         }
-        self.airway.fit_subglottis(
+        let airway_allom = c.fraction(AirwayAllom).clamp(0., 1.);
+        let sub_nasal_scale = 1. - 0.12 * airway_allom * allom;
+        self.airway.fit_subglottis_scaled(
             Registration::blend(&self.transition),
             self.shape.subject,
             self.mouth.x[5],
             (c[NeckContact] > 0.).then_some(c[FoldSize]),
+            sub_nasal_scale,
         );
+        self.airway.set_nasal_len_scale(sub_nasal_scale);
         if self.airway.port3d.is_some() {
             // Keep aspiration at the port during inhalation. The wake
             // describes an expansion into the tract on exhalation only.
@@ -925,14 +934,42 @@ impl Voice {
                 // Titze (1989/2008): epilaryngeal inertance scales with anatomical laryngeal height
                 // (~25% shorter female epilaryngeal collar via allom_f) and relaxes open during
                 // wide abducted whisper (base_chink_frac >= 0.45), preserving whisper airflow.
-                let gi = gi_raw
-                    * (1. - 0.25 * allom_f)
-                    * (1. - chimera::math::smoothstep(0.30, 0.55, base_chink_frac));
+                let modal_w = 1. - chimera::math::smoothstep(0.30, 0.55, base_chink_frac);
+                let gi = gi_raw * (1. - 0.25 * allom_f) * modal_w;
                 net.net.set_slit_geometry(
                     net.glottis,
                     self.folds.posture.thickness_mm * self.folds.scale * 0.1 * (1. + 0.65 * gi),
                     self.folds.hydraulic_width_cm,
                 );
+                let svr = self.filtered.fraction(SlitViscRatio).clamp(-0.95, 3.0);
+                if svr.abs() > 1e-6 {
+                    net.net.set_port_fluid_scales(net.glottis, 1.0, (1.0 + svr * modal_w).max(0.05));
+                } else {
+                    net.net.set_port_fluid_scales(net.glottis, 1.0, 1.0);
+                }
+                let grec = self.filtered.fraction(GlottalRecovery).clamp(0., 1.) * modal_w;
+                if grec > 1e-6 {
+                    net.net.set_port_kinetic(
+                        net.glottis,
+                        0.37 - 0.13 * grec,
+                        1.0 - 0.28 * grec,
+                    );
+                } else {
+                    net.net.set_port_kinetic(net.glottis, 0.37, 1.0);
+                }
+                if let Some(p3d) = net.port3d {
+                    let epi_r = self.filtered.fraction(EpiRecovery).clamp(0., 1.) * modal_w;
+                    if epi_r > 1e-6 {
+                        // Replace the 100 cm^2 dummy coupling node with true epilarynx station-0
+                        // area & section length for real Borda-Carnot recovery + supraglottal inertance.
+                        let a_epi = (self.shape.area[0] * 0.01).clamp(0.30, 3.5);
+                        let dx_epi = (self.shape.length * 0.1 / 32.0).clamp(0.35, 0.85);
+                        let inv_blend = (1. - epi_r) * (1. / 100.0) + epi_r * (1. / a_epi);
+                        let a_eff = 1.0 / inv_blend;
+                        let dx_eff = (1. - epi_r) * 1.0 + epi_r * dx_epi;
+                        net.net.set_fixed_node_geometry(p3d, a_eff, dx_eff);
+                    }
+                }
                 // Air filling a widening glottis leaves the adjacent
                 // spaces. Through-flow still drives the jet and slit losses.
                 let [lower, upper] = self.folds.cover_draw;
@@ -1736,6 +1773,14 @@ mod return_phase_tests {
         v37c.set(VenaShimmer, 80.);
         v37c.set(MicProximity, 80.);
         v37c.set(GlottalInert, 80.);
+        v37c.set(EpiRecovery, 80.);
+        v37c.set(SlitViscRatio, 40.);
+        v37c.set(GlottalRecovery, 80.);
+        v37c.set(BaffledRad, 220.);
+        v37c.set(LipRadInert, -35.);
+        v37c.set(WallYield, 160.);
+        v37c.set(WallResist, 60.);
+        v37c.set(AirwayAllom, 100.);
 
         let mut v0a = Voice::new(48000., Solver::Spatial, base.clone());
         let mut v0b = Voice::new(48000., Solver::Spatial, base);

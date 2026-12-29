@@ -38,9 +38,11 @@ pub struct Airway {
     coef: [f64; 5],
     pub nose: [usize; 2],
     nasopharynx: usize,
+    nasal: Tube,
     passages: [Tube; 2],
     subject: usize,
     nasal_width: f64,
+    nasal_len_scale: f64,
     pub lips: Option<usize>,
     margin: crate::lips::Edge,
     pub port3d: Option<usize>,
@@ -229,9 +231,11 @@ impl Airway {
             coef,
             nose,
             nasopharynx: nasal.first_node(),
+            nasal,
             passages,
             subject: shape.subject,
             nasal_width: shape.nasal_width,
+            nasal_len_scale: 1.0,
             lips,
             port3d,
             nasal3d,
@@ -310,10 +314,37 @@ impl Airway {
         lift: f64,
         rest_length: Option<f64>,
     ) {
+        self.fit_subglottis_scaled(m, subject, lift, rest_length, 1.0);
+    }
+    pub fn fit_subglottis_scaled(
+        &mut self,
+        m: Registration,
+        subject: usize,
+        lift: f64,
+        rest_length: Option<f64>,
+        trach_len_scale: f64,
+    ) {
         let w = Windpipe::fitted(m, subject, lift, rest_length);
+        let len_cm = (w.length * 0.1 * trach_len_scale.clamp(0.75, 1.15)).max(6.0);
         self.net
-            .set_tube_targets(self.trachea, &w.area, Some(w.length * 0.1), None);
+            .set_tube_targets(self.trachea, &w.area, Some(len_cm), None);
         self.windpipe = w;
+    }
+    pub fn set_nasal_len_scale(&mut self, scale: f64) {
+        let s = scale.clamp(0.75, 1.15);
+        if (s - self.nasal_len_scale).abs() > 1e-6 {
+            self.nasal_len_scale = s;
+            let np = [2.6; 4];
+            self.net
+                .set_tube_targets(self.nasal, &np, Some(2.4 * s), None);
+            for (i, pass) in self.passages.iter().enumerate() {
+                let area = nasal_data()[self.subject][i]
+                    .area
+                    .map(|a| a * self.nasal_width);
+                self.net
+                    .set_tube_targets(*pass, &area, Some(8.9 * s), None);
+            }
+        }
     }
     pub fn set_shape(&mut self, shape: &Shape, port_mm2: f64, count: usize) {
         if self.subject != shape.subject || self.nasal_width != shape.nasal_width {

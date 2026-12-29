@@ -139,6 +139,8 @@ impl Operator {
         lining: Option<&Lining>,
         locality: f64,
         tissue_contrast: f64,
+        wall_yield: f64,
+        wall_resist: f64,
         inv: &Matrix,
         g: f64,
         [mean, outlet]: [&Vector; 2],
@@ -160,13 +162,15 @@ impl Operator {
         self.inertia = wall.inertia * n;
         self.stiffness = wall.stiffness * n;
         let tc = tissue_contrast.clamp(0., 1.);
+        let yield_div = 1.0 + 0.65 * wall_yield.clamp(0., 4.);
+        let imp_eff = wall.impedance + wall.resistance * wall_resist.clamp(-0.7, 2.5);
         // Let B average pressure at the walls, and E = g M^-1 B^T.
         // The new pressure is p_free - E q - radiation * q_lips.
         // Backward Euler gives (Z + B E) q = B p_free + memory
         // - B radiation * q_lips. Factor once per geometry update.
         let mut system = [[0.; BANDS]; BANDS];
         for i in 0..BANDS {
-            let z_scale = 1.0 + tc * (ANAT_WALL_Z[i] - 1.0);
+            let z_scale = (1.0 + tc * (ANAT_WALL_Z[i] - 1.0)) / yield_div;
             self.band_inertia[i] = self.inertia * z_scale;
             self.band_stiffness[i] = self.stiffness * z_scale;
             let b = std::array::from_fn(|k| mean[k] + locality * (surface.sense[i][k] - mean[k]));
@@ -176,7 +180,7 @@ impl Operator {
             for j in 0..=i {
                 system[i][j] = dot(&b, &self.wave[j]);
             }
-            system[i][i] += n * wall.impedance * z_scale;
+            system[i][i] += n * imp_eff * z_scale;
         }
         self.admittance = inverse(system);
         self.feedback = self.admittance.map(|row| product(&row, &self.lip));

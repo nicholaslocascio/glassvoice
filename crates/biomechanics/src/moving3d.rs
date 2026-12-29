@@ -107,6 +107,7 @@ fn slices(index: usize) -> impl Iterator<Item = Slice> {
 /// stores the summed motion. A rigid cast can disable the entire branch.
 pub(crate) struct Lining {
     inertia: f64,
+    resistance: f64,
     stiffness: f64,
     impedance: f64,
     volume: f64,
@@ -129,10 +130,12 @@ impl Lining {
     fn with_area(cm2: f64, dt: f64) -> Self {
         let coeff = 0.1 / cm2; // dyn/cm² to Pa
         let inertia = WALL_SOFT.mass * coeff / dt;
+        let resistance = WALL_SOFT.resistance * coeff;
         let stiffness = WALL_SOFT.stiffness * coeff;
-        let impedance = inertia + WALL_SOFT.resistance * coeff + dt * stiffness;
+        let impedance = inertia + resistance + dt * stiffness;
         Self {
             inertia,
+            resistance,
             stiffness,
             impedance,
             volume: 0.,
@@ -162,6 +165,10 @@ pub struct MovingField {
     tissue_contrast: f64,
     skull_baffle: f64,
     mic_proximity: f64,
+    baffled_rad: f64,
+    lip_rad_inert: f64,
+    wall_yield: f64,
+    wall_resist: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
@@ -271,6 +278,18 @@ impl MovingField {
     pub fn set_mic_proximity(&mut self, mic_proximity: f64) {
         self.mic_proximity = mic_proximity.clamp(0., 2.);
     }
+    pub fn set_baffled_rad(&mut self, baffled_rad: f64) {
+        self.baffled_rad = baffled_rad.clamp(0., 4.);
+    }
+    pub fn set_lip_rad_inert(&mut self, lip_rad_inert: f64) {
+        self.lip_rad_inert = lip_rad_inert.clamp(-0.6, 1.5);
+    }
+    pub fn set_wall_yield(&mut self, wall_yield: f64) {
+        self.wall_yield = wall_yield.clamp(0., 4.);
+    }
+    pub fn set_wall_resist(&mut self, wall_resist: f64) {
+        self.wall_resist = wall_resist.clamp(-0.7, 2.5);
+    }
     fn refresh_decay(&mut self) {
         self.decay = Self::parameters_damped(
             self.index,
@@ -312,6 +331,10 @@ impl MovingField {
             tissue_contrast: 0.,
             skull_baffle: 0.,
             mic_proximity: 0.,
+            baffled_rad: 0.,
+            lip_rad_inert: 0.,
+            wall_yield: 0.,
+            wall_resist: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
@@ -544,6 +567,8 @@ impl MovingField {
             self.lining.as_ref(),
             shape.wall_locality,
             tc_eff,
+            self.wall_yield,
+            self.wall_resist,
             &inv,
             g,
             [&self.op.mean_mode, &self.op.outlet],
@@ -595,8 +620,10 @@ impl MovingField {
         } else {
             1.0
         };
-        let next = self.step * (3. * PI * sqrt(PI * area)) / (8. * RHO * lip_horn) * 1e6;
-        let admittance = 9. * PI * PI * area / (128. * RHO * C) * 1e6 + 0.5 * next;
+        let lip_inert_scale = (1. + 0.5 * self.lip_rad_inert).clamp(0.45, 2.0);
+        let next = self.step * (3. * PI * sqrt(PI * area)) / (8. * RHO * lip_horn * lip_inert_scale) * 1e6;
+        let rad_r_scale = 1. + 0.55 * self.baffled_rad;
+        let admittance = 9. * PI * PI * area / (128. * RHO * C * rad_r_scale) * 1e6 + 0.5 * next;
         if !self.continuous
             && next < self.op.mobility
             && self.passage.trill.site != trill::Site::Lip

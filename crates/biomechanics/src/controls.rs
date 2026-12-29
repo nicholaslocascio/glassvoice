@@ -182,6 +182,14 @@ controls! {
     VenaShimmer:"Glottal vena shimmer","%",0.,200.,0.,"Physically grounded cycle-to-cycle (6 ms) turbulent vena-contracta discharge shimmer (+/-2-5%) during voiced flow to break sterile oscillator periodicity (0% = bit-exact off).";
     MicProximity:"Sub-F0 studio rolloff","%",0.,200.,0.,"True +6 dB Rayleigh spherical head baffle balance plus 68 Hz 2nd-order sub-fundamental rumble rolloff strictly below male F0 (0% = bit-exact v37).";
     GlottalInert:"Epilaryngeal inertance","%",0.,600.,0.,"Titze (2008) supraglottal epilaryngeal air-column inertance scaling on the glottal slit momentum equation during adducted phonation for natural aerodynamic pulse skewing and lower PTP (0% = bit-exact v37).";
+    EpiRecovery:"Epilarynx Borda recovery","%",0.,100.,0.,"Replaces the 100 cm^2 dummy 3D coupling node with the true anatomical epilarynx station-0 area and length for real Borda-Carnot jet pressure recovery and supraglottal half-section inertance (0% = bit-exact v38).";
+    SlitViscRatio:"Slit viscous/inert ratio","%",-95.,300.,0.,"Decouples glottal Poiseuille viscous closure resistance (R ~ 1/A^3) from glottal fluid inertance (L ~ 1/A) relative to GlottalInert (0% = 1:1 coupled v38, bit-exact).";
+    GlottalRecovery:"Divergent glottis recovery","%",0.,100.,0.,"Fulcher-Scherer (2011) divergent-glottis partial kinetic pressure recovery (k_in 0.37->0.24, k_ex 1.0->0.72) during adducted modal phonation (0% = bit-exact v38).";
+    BaffledRad:"Head-baffled lip R_rad","%",0.,400.,0.,"Flanagan (1972) / Causse (1984) spherical-head baffled acoustic lip radiation resistance inside the coupled 3D modal outlet boundary solve (0% = bit-exact v38).";
+    LipRadInert:"Spherical lip L_rad","%",-60.,150.,0.,"Morse-Ingard / Flanagan spherical-head vs infinite-baffle acoustic lip radiation end-correction inertance inside the coupled 3D modal outlet boundary solve (0% = bit-exact v38).";
+    WallYield:"Soft-tissue wall yield","%",0.,400.,0.,"Fant-Nord-Branderud (1976) / Story (1995) compliant relaxed pharyngeal and oral wall impedance scaling on the coupled 8-band 3D soft-tissue lining (0% = bit-exact Ishizaka-Flanagan v38).";
+    WallResist:"Soft-tissue wall damp","%",-70.,250.,0.,"Independent viscous resistance scaling on the coupled 8-band 3D soft-tissue vocal-tract lining without shifting wall mass/stiffness resonance (0% = bit-exact v38).";
+    AirwayAllom:"Subglottal-nasal allom","%",0.,100.,0.,"Smooth female/small-larynx allometric length scaling of the subglottal trachea and bilateral nasal passages coupled from FoldSize (0% = bit-exact v38).";
 }
 pub const N: usize = SPECS.len();
 

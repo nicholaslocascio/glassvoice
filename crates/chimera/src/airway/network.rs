@@ -361,6 +361,8 @@ pub struct AirwayNetwork {
     port_slit: Vec<f64>,
     port_half: Vec<bool>,
     port_extra_r: Vec<f64>,
+    port_inert_scale: Vec<f64>,
+    port_visc_scale: Vec<f64>,
     /// branch "effective" area used for telemetry and Reynolds numbers
     pub branch_area: Vec<f64>,
 
@@ -466,6 +468,8 @@ impl AirwayNetwork {
             port_slit: Vec::new(),
             port_half: Vec::new(),
             port_extra_r: Vec::new(),
+            port_inert_scale: Vec::new(),
+            port_visc_scale: Vec::new(),
             branch_area: Vec::new(),
             rad_nodes: Vec::new(),
             rad_ul: Vec::new(),
@@ -650,6 +654,8 @@ impl AirwayNetwork {
         self.port_slit = zf(b);
         self.port_half = vec![false; b];
         self.port_extra_r = zf(b);
+        self.port_inert_scale = vec![1.0; b];
+        self.port_visc_scale = vec![1.0; b];
         self.branch_area = zf(b);
         for j in 0..b {
             if let Some(s) = self.port_specs[j] {
@@ -727,6 +733,37 @@ impl AirwayNetwork {
         debug_assert!(length > 0.0 && width > 0.0);
         self.port_len[branch] = length;
         self.port_slit[branch] = width;
+    }
+
+    #[inline]
+    pub fn set_port_fluid_scales(&mut self, branch: usize, inert_scale: f64, visc_scale: f64) {
+        self.port_inert_scale[branch] = inert_scale.max(0.05);
+        self.port_visc_scale[branch] = visc_scale.max(0.05);
+    }
+
+    #[inline]
+    pub fn set_port_kinetic(&mut self, branch: usize, k_entrance: f64, k_exit: f64) {
+        self.port_kin[branch] = k_entrance.max(0.0);
+        self.port_kex[branch] = k_exit.max(0.0);
+    }
+
+    #[inline]
+    pub fn set_fixed_node_geometry(&mut self, node: usize, area_cm2: f64, dx_cm: f64) {
+        let a = area_cm2.max(0.05);
+        let d = dx_cm.max(0.05);
+        self.area[node] = a;
+        self.area_target[node] = a;
+        self.area_step[node] = 0.0;
+        self.amin[node] = a;
+        self.amin_target[node] = a;
+        self.amin_step[node] = 0.0;
+        self.dx[node] = d;
+        self.dx_target[node] = d;
+        self.dx_step[node] = 0.0;
+        let ia = 1.0 / a;
+        self.inv_a[node] = ia;
+        self.inv_amin[node] = ia;
+        self.half_l[node] = d * ia;
     }
 
     /// Immediately set a port area (per-sample sources such as the glottis call this every sample).
@@ -1010,7 +1047,7 @@ impl AirwayNetwork {
             let (u_arr, mom, l_prev, psrc) = (&mut self.u[..nb], &mut self.mom[..nb], &mut self.l_prev[..nb], &self.psrc[..nb]);
             let branch_area = &mut self.branch_area[..nb];
             let port_area = &mut self.port_area[..nb];
-            let (port_area_step, port_len, port_half, port_slit, port_extra_r, port_kin, port_kex) = (&self.port_area_step[..nb], &self.port_len[..nb], &self.port_half[..nb], &self.port_slit[..nb], &self.port_extra_r[..nb], &self.port_kin[..nb], &self.port_kex[..nb]);
+            let (port_area_step, port_len, port_half, port_slit, port_extra_r, port_kin, port_kex, port_inert_scale, port_visc_scale) = (&self.port_area_step[..nb], &self.port_len[..nb], &self.port_half[..nb], &self.port_slit[..nb], &self.port_extra_r[..nb], &self.port_kin[..nb], &self.port_kex[..nb], &self.port_inert_scale[..nb], &self.port_visc_scale[..nb]);
             for j in 0..nb {
                 let a = b_a[j];
                 let b = b_b[j];
@@ -1079,13 +1116,13 @@ impl AirwayNetwork {
                     }
                     let ip = 1.0 / ap;
                     let len = port_len[j];
-                    let mut ll = RHO * len * ip;
+                    let mut ll = RHO * len * port_inert_scale[j] * ip;
                     if port_half[j] {
                         ll += half_rho * (half_l[a] + half_l[b]);
                     }
                     l = ll;
                     let w = port_slit[j];
-                    let mut rr = if w > 0.0 { (12.0 * MU * len * w * w) * ip * ip * ip } else { visc * 2.0 * sqrt(PI) * len * sqrt(ap) * ip * ip };
+                    let mut rr = if w > 0.0 { (12.0 * MU * len * port_visc_scale[j] * w * w) * ip * ip * ip } else { visc * 2.0 * sqrt(PI) * len * port_visc_scale[j] * sqrt(ap) * ip * ip };
                     rr += port_extra_r[j];
                     r = rr;
                     // kinetic: entrance (contraction) + exit (jet expansion into the downstream node)
