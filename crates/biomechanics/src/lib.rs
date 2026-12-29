@@ -262,6 +262,8 @@ pub struct Voice {
     fdn8_lp: [f64; 8],
     prox_lo: f64,
     prox_hi: f64,
+    cprox_lo: f64,
+    cprox_hi: f64,
     pop_lp: f64,
     ventricular: VentricularFolds,
     meter: Meter,
@@ -394,6 +396,8 @@ impl Voice {
             fdn8_lp: [0.; 8],
             prox_lo: 0.,
             prox_hi: 0.,
+            cprox_lo: 0.,
+            cprox_hi: 0.,
             pop_lp: 0.,
             ventricular: VentricularFolds::default(),
             seconds: 0.,
@@ -1102,6 +1106,16 @@ impl Voice {
                         self.prox_hi += a_hi * (heard - self.prox_hi);
                         self.prox_lo += a_lo * (self.prox_hi - self.prox_lo);
                         heard += 0.55 * prox.clamp(0., 2.0) * (self.prox_hi - self.prox_lo);
+                    }
+                    let cprox = self.filtered.fraction(CloseMicProx);
+                    if cprox > 0. {
+                        // v46: True 18 cm studio vocal-booth cardioid proximity (f_p = c / 2pi r ~ 309 Hz,
+                        // 50 Hz sub-rumble guard) restoring rich 60-310 Hz chest bass & low-F1 body.
+                        let a_hi = 1. - exp(-2. * PI * 309. / self.output_rate);
+                        let a_lo = 1. - exp(-2. * PI * 50. / self.output_rate);
+                        self.cprox_hi += a_hi * (heard - self.cprox_hi);
+                        self.cprox_lo += a_lo * (self.cprox_hi - self.cprox_lo);
+                        heard += 0.48 * cprox.clamp(0., 2.0) * (self.cprox_hi - self.cprox_lo);
                     }
                     let pop = self.filtered.fraction(PopSilk);
                     if pop > 0. {
@@ -2175,5 +2189,61 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.12, "v45 did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v46_close_mic_prox_is_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(WallYield, 120.);
+        base.set(WallSound, 50.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(StudioBooth, 155.);
+        base.set(SubLowFloor, 150.);
+        base.set(BoothTail, 120.);
+        base.set(BoothDiffuse, 360.);
+        base.set(HeadAllom, 160.);
+        base.set(CardioidProx, 140.);
+        base.set(PopSilk, 100.);
+        base.set(ReturnPhase, 70.);
+
+        let mut explicit_zero = base.clone();
+        explicit_zero.set(CloseMicProx, 0.);
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "CloseMicProx=0 must be bit-exact with v45");
+
+        let mut v46 = base;
+        v46.set(CloseMicProx, 50.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v46);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let diff: f64 = b0[4800..]
+            .iter()
+            .zip(&b1[4800..9600])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 4800.;
+        assert!(diff > 1e-4, "v46 CloseMicProx had negligible effect: diff={diff}");
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "v46 did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }

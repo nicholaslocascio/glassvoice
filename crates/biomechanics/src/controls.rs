@@ -204,6 +204,7 @@ controls! {
     HeadAllom:"Head-radius baffle","%",0.,200.,0.,"Kuhn (1977) anatomical head-radius Rayleigh spherical baffle scaling (f_baffle ~ c / 2pi R_head) from FoldSize balancing female 120-250 Hz F0 against 1-3 kHz oral projection (0% = bit-exact v43).";
     CardioidProx:"Cardioid mic proximity","%",0.,200.,0.,"Near-field (20 cm) cardioid studio condenser pressure-gradient proximity lift (45-135 Hz) restoring missing sub-120 Hz chest body without muddying >200 Hz (0% = bit-exact v44).";
     PopSilk:"Pop-filter off-axis","%",0.,200.,0.,"Passive studio nylon pop-filter and 15-deg off-axis radiation high-frequency damping (>4.2 kHz) matching studio condenser tilt without dulling speech (0% = bit-exact v44).";
+    CloseMicProx:"Close-mic chest body","%",0.,200.,0.,"True 18 cm near-field cardioid studio condenser pressure-gradient proximity (50-309 Hz, f_p = c / 2pi r) restoring rich chest bass and low-F1 vocal warmth (0% = bit-exact v45).";
 }
 pub const N: usize = SPECS.len();
 
