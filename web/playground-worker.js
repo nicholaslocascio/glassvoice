@@ -1,6 +1,6 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
- * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v28 Direct-384 7.00 MB
- * + Fast 3.2 MB v28 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v35 physical
+ * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v29 Direct-384 7.00 MB
+ * + Fast 3.2 MB v29 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v35 physical
  * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
 "use strict";
 
@@ -729,7 +729,7 @@ async function ensureTTSModels() {
     durLoaded = true;
   }
   if (!motorLoaded) {
-    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=28", "Fast 3.2 MB v28 56-IPA Motor NN (3.17 MB)", nnWasm.load_motor);
+    await loadModelIntoNN("wasm-models/v14_american_int8.bin?v=29", "Fast 3.2 MB v29 56-IPA Motor NN (3.17 MB · 3.60 UTMOS)", nnWasm.load_motor);
     motorLoaded = true;
   }
 }
@@ -746,8 +746,8 @@ async function ensureInverseModel() {
 async function ensureDivaModels() {
   await ensureTTSModels();
   if (!divaLoaded) {
-    // v28 Direct-384 (7.00 MB single-stage, 57h LibriTTS-R+Expresso, 3.52 UTMOS!)
-    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=28", "Pure 3D v28 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
+    // v29 Direct-384 (7.00 MB single-stage, 250-speaker LibriTTS-R+Expresso, 12.26% PhonBench / 6.45% PFER / 3.50 UTMOS!)
+    await loadModelIntoNN("wasm-models/diva_hd_int8.bin?v=29", "Pure 3D v29 Direct-384 Conformer (7.00 MB)", nnWasm.load_diva);
     divaLoaded = true;
     divaInvLoaded = true;
   }
@@ -962,10 +962,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v28 (7.0 MB) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v29 (7.0 MB) + Studio v23c (3D Physics + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v28 Direct-384 (7.0 MB · 3.52 UTMOS · Zero-Vocoder 3D Physics v35 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v28 (13.35% PhonBench · 82.0% Overrides · 3D Physics v35 · WASM SIMD)…"),
+            ? "Running Pure 3D v29 Direct-384 (7.0 MB · 12.26% PhonBench · 3.50 UTMOS · 3D Physics v35 · WASM SIMD)…"
+            : "Running Fast 3.2 MB v29 (3.60 UTMOS · 11.85% lv60 PhonBench · 82.2% Overrides · 3D Physics v35 · WASM SIMD)…"),
       });
       const tNN = performance.now();
 
