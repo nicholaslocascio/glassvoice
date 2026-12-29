@@ -296,12 +296,18 @@ impl Folds {
                 means[k] += gaps[k].max(0.);
                 let pen = (-gaps[k]).max(0.);
                 if pen > 0. {
-                    let soft = if !BENCH && self.fold_damping > 0. {
-                        1.5 / (1. + 0.35 * self.fold_damping)
+                    let fd = if BENCH { 0. } else { self.fold_damping.clamp(0., 2.) };
+                    let mut force = if fd > 0. {
+                        // Progressive Hertzian mucosal cushion (Reinke's space over deep ligament):
+                        // soft compliant initial kiss (pen < 0.14 mm) smoothly stiffening into
+                        // deep contact -> rounder glottal pulse, higher H1-H2 warmth, less buzz.
+                        let hertz = (pen / (pen + 0.00014)).clamp(0., 1.);
+                        let soft = 1.5 / (1. + 0.30 * fd);
+                        let cushion = 1. - fd.min(1.) * (0.62 * (1. - hertz));
+                        soft * cushion * elastic * K[k] * pen
                     } else {
-                        1.5
+                        1.5 * elastic * K[k] * pen
                     };
-                    let mut force = soft * elastic * K[k] * pen;
                     if !BENCH && self.contact_damping > 0. {
                         let id = COVER[k];
                         let closing = -(strip[0].v[id] + strip[1].v[id]);
@@ -322,21 +328,12 @@ impl Folds {
                 if let Some(links) = &active {
                     force[3] = links[i][side];
                 }
-                let ap_u = (i as f64 - 2.0) * 0.5; // -1 (anterior) .. +1 (posterior)
-                let ap_w = if !BENCH && self.fold_damping > 0. {
-                    self.fold_damping.min(1.0)
-                } else {
-                    0.0
-                };
-                // Natural anterior-to-posterior mucosal zipper taper when FoldDamping > 0.
-                let ap_stiff = 1.0 - 0.14 * ap_w * ap_u;
-                let ap_mass = 1.0 + 0.14 * ap_w * ap_u;
                 for k in 0..4 {
                     let y = x[k] - if k < 3 { x[3] } else { 0. };
                     let u = v[k] - if k < 3 { v[3] } else { 0. };
-                    let restoring = elastic * K[k] * factor * ap_stiff * y;
+                    let restoring = elastic * K[k] * factor * y;
                     let fd = if !BENCH && self.fold_damping > 0. {
-                        1. + self.fold_damping * [1.35, 0.30, 0.45, 0.25][k]
+                        1. + self.fold_damping * [0.85, 0.25, 0.35, 0.15][k]
                     } else {
                         1.
                     };
@@ -382,7 +379,7 @@ impl Folds {
                     // for recruitment. Change tissue volume at fixed length
                     // and density only for the speaker's added medial height.
                     // In the two-level system depth already includes bulk.
-                    let mass = if BENCH { MASS[k] } else { MASS[k] * self.bulk * ap_mass };
+                    let mass = if BENCH { MASS[k] } else { MASS[k] * self.bulk };
                     self.strips[i][side].v[id] += dt * force[k] * factor / mass;
                 }
                 previous_v[side] = edge.v;

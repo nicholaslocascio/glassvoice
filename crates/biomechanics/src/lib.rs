@@ -243,9 +243,15 @@ pub struct Voice {
     dc_k: f64,
     dc_prev: f64,
     glottal_return: f64,
+    glottal_return2: f64,
     space_buf: Box<[f64; 1024]>,
     space_pos: usize,
     space_lp: f64,
+    nasal_lp: f64,
+    booth_buf: Box<[f64; 2048]>,
+    booth_pos: usize,
+    booth_lp1: f64,
+    booth_lp2: f64,
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -311,6 +317,7 @@ impl Voice {
             let mut field = Box::new(MovingField::frozen(index, fs, &shape, None));
             field.set_damping(controls.fraction(TractDamping));
             field.set_formant_damping(controls.fraction(FormantDamping));
+            field.set_low_formant_damping(controls.fraction(LowFormantDamp));
             field.set_skull_baffle(controls.fraction(SkullBaffle));
             field.allow_motion();
             field
@@ -354,9 +361,15 @@ impl Voice {
             dc_prev: 0.,
             dc_k: exp(-2. * PI * 30. / rate),
             glottal_return: 0.,
+            glottal_return2: 0.,
             space_buf: Box::new([0.; 1024]),
             space_pos: 0,
             space_lp: 0.,
+            nasal_lp: 0.,
+            booth_buf: Box::new([0.; 2048]),
+            booth_pos: 0,
+            booth_lp1: 0.,
+            booth_lp2: 0.,
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -585,11 +598,13 @@ impl Voice {
             self.units.rest();
             None
         };
+        let allom = c.fraction(Allometry).clamp(0., 1.)
+            * chimera::math::smoothstep(13.8, 12.2, c[FoldSize]);
         self.folds.cover_model(c[FoldLayers], self.seconds == 0.);
         self.folds.set_material(c.fraction(FoldStiffness));
         self.folds.bulk = c.fraction(FoldBulk);
         self.folds.axial_loss = c.fraction(AxialLoss);
-        self.folds.contact_damping = c.fraction(ContactDamping);
+        self.folds.contact_damping = c.fraction(ContactDamping) * (1. - 0.375 * allom);
         self.folds.fold_damping = c.fraction(FoldDamping);
         self.folds.body_load = c.fraction(BodyLoad);
         self.folds.set_convergence(c[FoldTaper]);
@@ -710,7 +725,7 @@ impl Voice {
                 TractMode1, TractMode2, TractMode3, TractMode4, TractMode5, TractMode6,
             ]
             .map(|k| c.fraction(k));
-            self.shape.tract_scale = c.fraction(TractScale);
+            self.shape.tract_scale = c.fraction(TractScale) * (1. - 0.045 * allom);
             self.shape.artic_speed = c.fraction(ArticSpeed);
             self.shape.jet_clarity = c.fraction(JetClarity);
             self.shape.plosive_burst = c.fraction(PlosiveBurst);
@@ -723,6 +738,7 @@ impl Voice {
             if let Some(project) = &mut self.spatial {
                 project.set_damping(c.fraction(TractDamping));
                 project.set_formant_damping(c.fraction(FormantDamping));
+                project.set_low_formant_damping(c.fraction(LowFormantDamp));
                 project.set_skull_baffle(c.fraction(SkullBaffle));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
@@ -810,26 +826,63 @@ impl Voice {
                     self.filtered.fraction(JetLoad),
                 );
                 let raw_area = self.folds.step(dt, net.sub(), net.supra());
-                let chink_area = self.filtered.fraction(GlottalChink) * 0.06;
+                let allom_f = self.filtered.fraction(Allometry).clamp(0., 1.)
+                    * chimera::math::smoothstep(13.8, 12.2, self.filtered[FoldSize]);
+                let chink_sync = self.filtered.fraction(ChinkSync).clamp(0., 2.);
+                let base_chink_frac = self.filtered.fraction(GlottalChink);
+                let soft_chink = if chink_sync > 0. && base_chink_frac < 0.40 {
+                    // Lighter arytenoid adduction during soft/sad/phrase-final low-pressure speech
+                    let soft_rel = 1. - (net.sub() / 550.).clamp(0., 1.);
+                    0.0022 * chink_sync.min(1.5) * soft_rel
+                } else {
+                    0.
+                };
+                // Södersten & Lindestad (1990): physiological posterior cartilaginous chink
+                // increases smoothly for smaller larynges during modal phonation (whisper untouched).
+                let allom_chink = if allom_f > 0. && base_chink_frac < 0.40 {
+                    0.05 * allom_f * 0.06
+                } else {
+                    0.
+                };
+                let chink_area = base_chink_frac * 0.06 + soft_chink + allom_chink;
                 let base_area = if self.filtered[ReturnPhase] > 0. {
-                    let tau_base = self.filtered[ReturnPhase] * 1e-6;
-                    // v35 physiological Fant LF return phase T_a: softer subglottal drive OR
+                    let rp_allom =
+                        1. - allom_f * (1. - (self.filtered[FoldSize] / 14.5).clamp(0.70, 1.0));
+                    let tau_base = self.filtered[ReturnPhase] * 1e-6 * rp_allom;
+                    // v35/v37 physiological Fant LF return phase T_a: softer subglottal drive OR
                     // lighter posterior adduction (higher GlottalChink) decelerates the mucosal
                     // cover more gently (longer T_a -> warmer voice), while loud nuclei stay crisp.
                     let p_norm = (net.sub() / 700.0).clamp(0.28, 2.0);
                     let chink_soft = 1.0 + 0.55 * self.filtered.fraction(GlottalChink).clamp(0.0, 1.0);
                     let tau = tau_base * chink_soft * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
+                    let mr = self.filtered.fraction(MucosalRound).clamp(0.0, 2.0);
+                    let tau1 = if mr > 0. { tau / (1.0 + 0.45 * mr) } else { tau };
                     // Asymmetric mucosal zipping: compliant closure follows T_a,
                     // while gentle opening rounding (0.24 * T_a) removes opening slope-kink buzz.
                     let alpha = if raw_area < self.glottal_return {
-                        1. - exp(-dt / tau)
+                        1. - exp(-dt / tau1)
                     } else {
-                        1. - exp(-dt / (0.24 * tau).max(dt * 0.5))
+                        1. - exp(-dt / (0.24 * tau1).max(dt * 0.5))
                     };
                     self.glottal_return += alpha * (raw_area - self.glottal_return);
-                    self.glottal_return + chink_area
+                    if mr > 0. {
+                        // v37: 2nd-order critically damped closure corner eliminates dA/dt kink
+                        // at closure onset without stretching open quotient into <300 Hz boom.
+                        let tau2 = (0.45 * mr * tau1).max(dt * 0.5);
+                        let alpha2 = if self.glottal_return < self.glottal_return2 {
+                            1. - exp(-dt / tau2)
+                        } else {
+                            1. - exp(-dt / (0.24 * tau2).max(dt * 0.5))
+                        };
+                        self.glottal_return2 += alpha2 * (self.glottal_return - self.glottal_return2);
+                        self.glottal_return2 + chink_area
+                    } else {
+                        self.glottal_return2 = self.glottal_return;
+                        self.glottal_return + chink_area
+                    }
                 } else {
                     self.glottal_return = raw_area;
+                    self.glottal_return2 = raw_area;
                     raw_area + chink_area
                 };
                 let vf_drive = self.filtered.fraction(FalseFolds);
@@ -859,12 +912,26 @@ impl Voice {
                     net.net.ext_flow[net.trachea.last_node()] -= lower;
                 }
                 let mut y = net.step(palv, area);
+                if self.spatial.is_some() {
+                    let nd = self.filtered.fraction(NasalDamp).clamp(0., 2.);
+                    if nd > 0. {
+                        // Passive wet nasal-turbinate mucosal high-frequency absorption
+                        // on raw 1D nostril radiation while preserving <1.5 kHz nasal murmurs.
+                        let f_n = (2900. - 1100. * nd.min(1.5)).clamp(1200., 2900.);
+                        let a_n = 1. - exp(-2. * PI * f_n * dt);
+                        self.nasal_lp += a_n * (y - self.nasal_lp);
+                        let mix = nd.min(1.);
+                        y = (1. - mix) * y + mix * self.nasal_lp;
+                    } else {
+                        self.nasal_lp = y;
+                    }
+                }
                 if let Some(field) = &mut self.field {
                     y = field.step(net.flow()) * self.fs;
                     net.net
                         .set_fixed_pressure(net.port3d.unwrap(), field.below * 10.);
                 } else if let Some(project) = &mut self.spatial {
-                    let wake = self.wake.pressure_shaped(
+                    let wake = self.wake.pressure_shaped_sync(
                         dt,
                         net.flow(),
                         &self.folds,
@@ -876,6 +943,7 @@ impl Voice {
                             * net.net.noise_scale,
                         self.filtered.fraction(JetClarity),
                         chink_area,
+                        chink_sync,
                     ) + vf_wake;
                     let cavity_oral =
                         project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
@@ -939,7 +1007,33 @@ impl Voice {
                         }
                         let a_wall = 1. - exp(-2. * PI * 4200. / self.output_rate);
                         self.space_lp += a_wall * (refl - self.space_lp);
-                        heard += space.clamp(0., 1.) * self.space_lp;
+                        heard += space.clamp(0., 2.5) * self.space_lp;
+                    }
+                    let booth = self.filtered.fraction(StudioBooth);
+                    if booth > 0. {
+                        // v37e: Passive 14-tap prime-spaced damped vocal-booth early reflection
+                        // field (0.75 ms torso bounce + 2.3-38.7 ms treated booth walls, 2-pole
+                        // 3.2 kHz acoustic-foam absorption, zero feedback -> unconditionally stable).
+                        let pos = self.booth_pos;
+                        self.booth_buf[pos] = heard;
+                        self.booth_pos = (pos + 1) & 2047;
+                        const B_TAPS: [f64; 14] = [
+                            0.75, 1.93, 3.47, 5.41, 7.69, 10.31, 13.19, 16.37, 19.79, 23.41,
+                            27.13, 30.89, 34.67, 38.71,
+                        ];
+                        const B_GAINS: [f64; 14] = [
+                            0.026, -0.021, 0.018, -0.015, 0.013, -0.011, 0.0095, -0.0082, 0.0070,
+                            -0.0060, 0.0051, -0.0043, 0.0036, -0.0030,
+                        ];
+                        let mut refl = 0.0;
+                        for (t_ms, g) in B_TAPS.iter().zip(B_GAINS.iter()) {
+                            let d = ((t_ms * 1e-3 * self.output_rate).round() as usize).clamp(1, 2047);
+                            refl += g * self.booth_buf[(pos + 2048 - d) & 2047];
+                        }
+                        let a_foam = 1. - exp(-2. * PI * 3200. / self.output_rate);
+                        self.booth_lp1 += a_foam * (refl - self.booth_lp1);
+                        self.booth_lp2 += a_foam * (self.booth_lp1 - self.booth_lp2);
+                        heard += booth.clamp(0., 2.0) * self.booth_lp2;
                     }
                     *sample = Self::bounded_output(heard);
                     self.rms2 += (f64::from(*sample) * f64::from(*sample) - self.rms2)
@@ -1540,6 +1634,96 @@ mod return_phase_tests {
         assert!(
             f0_0 > 60. && f0_1 > 60. && (f0_1 - f0_0).abs() / f0_0 < 0.05,
             "v36 piriform/damping shifted F0 unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
+        );
+    }
+
+    #[test]
+    fn v37_smooth_chink_modal_air_and_2nd_order_return_are_passive_and_finite() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(JetGlottis, 18.);
+        base.set(JetWake, 100.);
+        base.set(JetClarity, 175.);
+        base.set(ReturnPhase, 75.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(GlottalChink, 4.);
+        base.set(AcousticSpace, 85.);
+
+        let mut v37 = base.clone();
+        v37.set(MucosalRound, 100.);
+        v37.set(SkullBaffle, 100.);
+        v37.set(AcousticSpace, 180.);
+
+        let mut v0 = Voice::new(48000., Solver::Spatial, base);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v37);
+        v0.preview();
+        v1.preview();
+        let mut b0 = vec![0f32; 14400];
+        let mut b1 = vec![0f32; 14400];
+        v0.render(&mut b0);
+        v1.render(&mut b1);
+        assert!(b0.iter().all(|x| x.is_finite()) && b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let f0_0 = v0.meter.f0;
+        let f0_1 = v1.meter.f0;
+        assert!(
+            f0_0 > 60. && f0_1 > 60. && (f0_1 - f0_0).abs() / f0_0 < 0.05,
+            "v37 mucosal_round/skull_baffle shifted F0 unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
+        );
+    }
+
+    #[test]
+    fn v37c_female_subject2_low_formant_damp_and_chink_sync_are_passive_and_finite() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 23.);
+        base.set(FoldSize, 12.2);
+        base.set(TractScale, 92.);
+        base.set(Support, 7.8);
+        base.set(WallLocality, 100.);
+        base.set(JetGlottis, 18.);
+        base.set(JetWake, 100.);
+        base.set(JetClarity, 175.);
+        base.set(ReturnPhase, 68.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(GlottalChink, 6.);
+        base.set(AcousticSpace, 85.);
+
+        let mut v37c = base.clone();
+        v37c.set(LowFormantDamp, 80.);
+        v37c.set(ChinkSync, 100.);
+        v37c.set(NasalDamp, 80.);
+        v37c.set(StudioBooth, 90.);
+        v37c.set(Allometry, 100.);
+
+        let mut v0a = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut v0b = Voice::new(48000., Solver::Spatial, base);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v37c);
+        v0a.preview();
+        v0b.preview();
+        v1.preview();
+        let mut b0a = vec![0f32; 14400];
+        let mut b0b = vec![0f32; 14400];
+        let mut b1 = vec![0f32; 14400];
+        v0a.render(&mut b0a);
+        v0b.render(&mut b0b);
+        v1.render(&mut b1);
+        assert_eq!(b0a, b0b, "v37c off must be deterministic");
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms0 = (b0a[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms0 > 1e-3 && rms1 > 1e-3, "female subject2 rms0={rms0}, rms1={rms1}");
+        let f0_0 = v0a.meter.f0;
+        let f0_1 = v1.meter.f0;
+        assert!(
+            f0_0 > 100. && f0_1 > 100. && (f0_1 - f0_0).abs() / f0_0 < 0.05,
+            "v37c female subject2 F0 shifted unexpectedly: f0_0={f0_0:.1}, f0_1={f0_1:.1}"
         );
     }
 }

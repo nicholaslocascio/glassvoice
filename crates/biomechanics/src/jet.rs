@@ -117,6 +117,25 @@ impl Wake {
         clarity: f64,
         chink_area: f64,
     ) -> f64 {
+        self.pressure_shaped_sync(dt, flow, folds, drop, receiver, level, clarity, chink_area, 0.)
+    }
+
+    /// Full-band 48 kHz glottal wake with posterior chink bypass and optional Klatt (1990)
+    /// F0-synchronous glottal-open-phase aspiration modulation (`chink_sync == 0` is bit-exact).
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn pressure_shaped_sync(
+        &mut self,
+        dt: f64,
+        flow: f64,
+        folds: &Folds,
+        drop: f64,
+        receiver: f64,
+        level: f64,
+        clarity: f64,
+        chink_area: f64,
+        chink_sync: f64,
+    ) -> f64 {
         let area = folds.area_cm2 + chink_area;
         let fullband = clarity > 0. || chink_area > 0.;
         if level <= 0.
@@ -162,16 +181,15 @@ impl Wake {
             self.hp += a_hp * (eddy_raw - self.hp);
             let mut e = eddy_raw - self.hp;
             if chink_area > 0. {
-                // Warm convective turbulence roll-off (~1.6 kHz) matching human
-                // whispered breath (-6 dB/oct above F2 after lip diffraction).
+                // Warm convective turbulence roll-off (~1.6-2.1 kHz) matching human
+                // breathy/whispered glottal air without >4 kHz fizz.
                 let lp_hz = 1550. + 550. * (1. - chink_w);
                 let a_lp = 1. - chimera::math::exp(-2. * chimera::math::PI * lp_hz * dt);
                 self.lp += a_lp * (e - self.lp);
                 e = self.lp * 2.1;
             } else {
                 // v35 final: 2nd-order cascaded high-pass glottal aspiration shear (>3.7 kHz,
-                // -12 dB/oct protection of 1.5-3.5 kHz vocal formants) so human modal
-                // HNR stays ~6.0-7.0 dB in 1.5-3.5 kHz while >3.8 kHz carries crisp air.
+                // -12 dB/oct protection of 1.5-3.5 kHz vocal formants).
                 let a_air = 1. - chimera::math::exp(-2. * chimera::math::PI * 3700. * dt);
                 self.air_hp += a_air * (e - self.air_hp);
                 let hp1 = e - self.air_hp;
@@ -183,11 +201,6 @@ impl Wake {
         } else {
             eddy_raw
         };
-        // rho Q (U_slit - U_airway) / A_airway. CGS -> Pa. Limit the
-        // dynamic head by the driving pressure near contact. In full-band
-        // whisper mode (abducted folds or posterior chink), the jet expands
-        // past the ventricular/false folds into the wider pharynx rather than
-        // shutting off when glottal area approaches the epilarynx inlet.
         let eff_receiver = if fullband {
             receiver.max(area * 1.45)
         } else {
@@ -195,8 +208,6 @@ impl Wake {
         };
         let ratio = area / eff_receiver;
         let dyn_head = if chink_area > 0. && clarity > 0. {
-            // During open-glottis / chink whisper, shear turbulence scales with
-            // transglottal + ventricular pressure drop even when folds are abducted.
             (0.1 * RHO * speed * speed)
                 .max(0.55 * chink_w * drop)
                 .min(2. * drop)
@@ -204,19 +215,26 @@ impl Wake {
             (0.1 * RHO * speed * speed).min(2. * drop)
         };
         let momentum = dyn_head * ratio * (1. - ratio);
-        // Posterior cartilaginous chink whisper is ~-20 dB below voiced speech
-        // (rms ~0.006-0.012), cleanly above moving-geometry acoustic floor.
         let gain = if fullband {
             if chink_area > 0. {
                 0.02 * (1. + 18.0 * chink_w * chink_w)
             } else {
-                // Calibrated modal pitch-synchronous glottal air shear (v35)
                 0.02 * (1. + 0.55 * clarity.min(1.5))
             }
         } else {
             0.02
         };
-        level * gain * onset * momentum * eddy
+        let sync_mod = if chink_sync > 0. && chink_area > 0. && chink_w < 0.55 {
+            // Klatt & Klatt (1990): modal/breathy glottal aspiration bursts synchronously with
+            // the open glottal volume-velocity pulse so the ear fuses breath into warm voice
+            // rather than an additive hiss floor. Whisper (chink_w >= 0.55) stays continuous.
+            let sync_w = chink_sync.clamp(0., 1.8) * (1. - chink_w / 0.55);
+            let open_norm = folds.area_cm2 / (folds.area_cm2 + 0.045);
+            (1. - 0.55 * sync_w.min(1.)) + 0.55 * sync_w * (0.20 + 1.45 * open_norm)
+        } else {
+            1.
+        };
+        level * gain * onset * momentum * eddy * sync_mod
     }
 }
 

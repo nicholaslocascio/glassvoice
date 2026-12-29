@@ -156,7 +156,7 @@ controls! {
     TractMode4:"MRI posture mode 4","%",-100.,100.,0.,"Fourth continuous vocal-tract eigenmode of the 22 MRI postures (anterior/rhotic cavity shaping).";
     TractMode5:"MRI posture mode 5","%",-100.,100.,0.,"Fifth continuous vocal-tract eigenmode of the 22 MRI postures (fine palatal/oral formant focus).";
     TractMode6:"MRI posture mode 6","%",-100.,100.,0.,"Sixth continuous vocal-tract eigenmode of the 22 MRI postures (fine pharyngeal/oral brilliance).";
-    TractScale:"Vocal tract length scale","%",75.,115.,100.,"Uniformly scales the 3D vocal-tract length (100% = raw MRI subject length, ~85% = standard 17.2 cm adult male tract).";
+    TractScale:"Vocal tract length scale","%",60.,115.,100.,"Uniformly scales the 3D vocal-tract length (100% = raw MRI subject length, ~85% = standard 17.2 cm adult male tract, ~72% = 14.8 cm adult female tract on Subject 0).";
     ContactDamping:"Fold contact damping","%",0.,200.,0.,"Viscoelastic mucosal damping during three-cover vocal-fold collision (0% = purely elastic, 100% = critically damped tissue contact).";
     ArticSpeed:"Articulator speed","%",100.,250.,100.,"Scale articulator release speed and vocal-tract area-change rate (100% = legacy slow rate, 180% = crisp human stop release).";
     TractDamping:"Tract acoustic damping","%",0.,200.,0.,"Kirchhoff viscous-thermal boundary-layer and soft mucosal damping plus baffled-piston lip diffraction in Moving 3D (0% = legacy low damping).";
@@ -169,7 +169,13 @@ controls! {
     PiriformFossa:"Piriform fossae","%",0.,200.,0.,"Passive bilateral laryngopharyngeal piriform-fossa Helmholtz side-branch cavities (station 5, ~3.35 & 4.25 kHz antiresonance dip; 0% = bit-exact off).";
     FormantDamping:"F3/F4 mucosal damping","%",0.,200.,0.,"Hawks-Miller / Fujimura-Lindqvist physiological 1.5-4.5 kHz mucosal and viscous-thermal formant bandwidth broadening in Moving 3D (0% = bit-exact off).";
     SkullBaffle:"Spherical skull baffle","%",0.,200.,0.,"Calibrated 18.8 cm Rayleigh spherical skull baffle step and aperture piston warmth on oral far-field radiation (0% = v35 baseline).";
-    AcousticSpace:"Near-field space","%",0.,100.,0.,"Passive near-field torso bounce and quiet vocal-booth early image-source boundary reflections (0% = anechoic free-field, bit-exact off).";
+    AcousticSpace:"Near-field space","%",0.,250.,0.,"Passive near-field torso bounce and quiet vocal-booth early image-source boundary reflections (0% = anechoic free-field, bit-exact off).";
+    MucosalRound:"Mucosal closure order","%",0.,200.,0.,"2nd-order critically damped Fant LF mucosal closure transition on ReturnPhase to remove closure slope-kink buzz without inflating open quotient / sub-300 Hz boom (0% = 1st-order v35/v36, bit-exact off).";
+    LowFormantDamp:"F1/F2 mucosal damping","%",0.,200.,0.,"Hawks-Miller / Fujimura-Lindqvist physiological F1/F2 (<1.8 kHz) pharyngeal/cheek soft-wall and glottal-chink bandwidth broadening in Moving 3D (0% = bit-exact off).";
+    ChinkSync:"Glottal-sync breath","%",0.,200.,0.,"Klatt-style F0-synchronous glottal-open-phase aspiration modulation plus soft-pressure posterior arytenoid relaxation for phrase-final and soft/sad voice (0% = bit-exact off).";
+    NasalDamp:"Nasal turbinate damping","%",0.,200.,0.,"Passive soft-mucosa nasal-turbinate high-frequency absorption on nostril radiation in Moving 3D while preserving warm 200-1200 Hz nasal murmurs (0% = bit-exact off).";
+    StudioBooth:"Studio booth field","%",0.,200.,0.,"Passive 14-tap prime-spaced damped vocal-booth early image-source field (0.75-38.7 ms, 2-pole 3.2 kHz acoustic-foam absorption, zero feedback; 0% = bit-exact off).";
+    Allometry:"Larynx-tract allometry","%",0.,100.,0.,"Smooth C1-continuous physiological coupling from vocal-fold length (FoldSize) to female/small-larynx vocal-tract length, T0-proportional return phase, mucosal contact damping, and posterior glottal chink (0% = bit-exact off).";
 }
 pub const N: usize = SPECS.len();
 

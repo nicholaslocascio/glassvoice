@@ -158,10 +158,12 @@ pub struct MovingField {
     pub(crate) continuous: bool,
     tract_damping: f64,
     formant_damping: f64,
+    low_formant_damping: f64,
     skull_baffle: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
+    baffle_hi2: f64,
     pf_ctrl: f64,
     pf_scale: f64,
     pf_flow: [f64; 2],
@@ -190,10 +192,11 @@ impl MovingField {
         step: f64,
         damping: f64,
         formant_damping: f64,
+        low_formant_damping: f64,
     ) -> (Vector, Vector) {
         let m = &models()[index];
         let s = std::array::from_fn(|i| 2. * tan(0.5 * C * 1000. * sqrt(m.k2[i]) * step));
-        let decay = if damping <= 0. && formant_damping <= 0. {
+        let decay = if damping <= 0. && formant_damping <= 0. && low_formant_damping <= 0. {
             std::array::from_fn(|i| {
                 let loss = step * 0.5 * (m.wall[i] * C * 1000. / 500. + 50.);
                 (1. - loss) / (1. + loss)
@@ -222,13 +225,18 @@ impl MovingField {
                 let r_mid = f_hz / 2400.;
                 let r_hi = f_hz / 4500.;
                 let extra_mid = formant_damping * 280. * (r_mid * r_mid) / (1. + r_hi * r_hi);
-                chimera::math::exp(-step * (base_rate + extra + extra_mid))
+                // v37c: Hawks-Miller / Fujimura-Lindqvist physiological F1/F2 (<1.8 kHz)
+                // soft pharyngeal/cheek wall & glottal-chink coupling bandwidth broadening
+                // (~35-65 Hz on B1, ~15-30 Hz on B2), removing hollow/tube-like cavity resonance.
+                let r_lo = f_hz / 1100.;
+                let extra_lo = low_formant_damping * 145. / (1. + r_lo * r_lo);
+                chimera::math::exp(-step * (base_rate + extra + extra_mid + extra_lo))
             })
         };
         (s, decay)
     }
     fn parameters(index: usize, step: f64) -> (Vector, Vector) {
-        Self::parameters_damped(index, step, 0., 0.)
+        Self::parameters_damped(index, step, 0., 0., 0.)
     }
     pub fn set_damping(&mut self, damping: f64) {
         let d = damping.clamp(0., 2.);
@@ -244,13 +252,25 @@ impl MovingField {
             self.refresh_decay();
         }
     }
+    pub fn set_low_formant_damping(&mut self, low_formant_damping: f64) {
+        let lfd = low_formant_damping.clamp(0., 2.);
+        if (lfd - self.low_formant_damping).abs() > 1e-9 {
+            self.low_formant_damping = lfd;
+            self.refresh_decay();
+        }
+    }
     pub fn set_skull_baffle(&mut self, skull_baffle: f64) {
         self.skull_baffle = skull_baffle.clamp(0., 2.);
     }
     fn refresh_decay(&mut self) {
-        self.decay =
-            Self::parameters_damped(self.index, self.step, self.tract_damping, self.formant_damping)
-                .1;
+        self.decay = Self::parameters_damped(
+            self.index,
+            self.step,
+            self.tract_damping,
+            self.formant_damping,
+            self.low_formant_damping,
+        )
+        .1;
         if let Some(g) = self.glide.as_mut().filter(|g| !g.moving) {
             for i in 0..N {
                 g.decay[i] = ZERO;
@@ -279,10 +299,12 @@ impl MovingField {
             continuous: false,
             tract_damping: 0.,
             formant_damping: 0.,
+            low_formant_damping: 0.,
             skull_baffle: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
+            baffle_hi2: 0.,
             pf_ctrl: 0.,
             pf_scale: 1.,
             pf_flow: [0.; 2],
@@ -762,16 +784,28 @@ impl MovingField {
             let radiated = piston_mix * self.rad_state + (1. - piston_mix) * pressure;
 
             let skull_mix = (td / 0.10).min(1.0);
-            let f_step = 520. - 40. * sb.min(1.5);
+            // v37: When SkullBaffle > 0%, center spherical head diffraction closer to the
+            // 360 Hz adult-head+torso transition and add a smooth 2nd-order sub-120 Hz
+            // free-field dipole rolloff so <300 Hz boom matches human studio (-8.3 dB)
+            // without thinning F1 (300-800 Hz). Bit-exact v35/v36 when skull_baffle == 0.
+            let f_step = if sb > 0. { 520. - 140. * sb.min(1.2) } else { 520. };
             let a_step = 1. - chimera::math::exp(-2. * PI * f_step * self.step);
             self.baffle_lo += a_step * (radiated - self.baffle_lo);
-            let step_depth = (0.45 + 0.14 * sb).clamp(0.45, 0.70);
+            let step_depth = (0.45 + 0.16 * sb).clamp(0.45, 0.72);
             let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
-            let f_sub = 82. + 22. * sb.min(1.5);
+            let f_sub = 82. + 48. * sb.min(1.5);
             let a_sub = 1. - chimera::math::exp(-2. * PI * f_sub * self.step);
             self.baffle_hi += a_sub * (skull_baffled - self.baffle_hi);
-            skull_baffled - skull_mix * self.baffle_hi
+            let hp1 = skull_baffled - skull_mix * self.baffle_hi;
+            if sb > 0. {
+                let f_sub2 = (90. + 55. * sb).clamp(90., 200.);
+                let a_sub2 = 1. - chimera::math::exp(-2. * PI * f_sub2 * self.step);
+                self.baffle_hi2 += a_sub2 * (hp1 - self.baffle_hi2);
+                hp1 - (skull_mix * sb.min(1.0)) * self.baffle_hi2
+            } else {
+                hp1
+            }
         } else {
             pressure
         }

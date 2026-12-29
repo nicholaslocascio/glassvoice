@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "Pure 3D v30 + Studio" : (res.quality === "hd" ? "Pure 3D v30 (7.0 MB)" : "Fast 3.2 MB v30");
+        const qTag = res.quality === "studio" ? "Pure 3D v31 + Studio" : (res.quality === "hd" ? "Pure 3D v31 (7.0 MB)" : "Fast 3.2 MB v31");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;
@@ -612,7 +612,7 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=35");
+        const resp = await fetch("live-sim.wasm?v=37");
         const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();
