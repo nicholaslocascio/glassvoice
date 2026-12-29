@@ -205,6 +205,9 @@ controls! {
     CardioidProx:"Cardioid mic proximity","%",0.,200.,0.,"Near-field (20 cm) cardioid studio condenser pressure-gradient proximity lift (45-135 Hz) restoring missing sub-120 Hz chest body without muddying >200 Hz (0% = bit-exact v44).";
     PopSilk:"Pop-filter off-axis","%",0.,200.,0.,"Passive studio nylon pop-filter and 15-deg off-axis radiation high-frequency damping (>4.2 kHz) matching studio condenser tilt without dulling speech (0% = bit-exact v44).";
     CloseMicProx:"Close-mic chest body","%",0.,200.,0.,"True 18 cm near-field cardioid studio condenser pressure-gradient proximity (50-309 Hz, f_p = c / 2pi r) restoring rich chest bass and low-F1 vocal warmth (0% = bit-exact v45).";
+    PeriodReturn:"Fant R_a period return","%",0.,200.,0.,"Fant (1995) dimensionless glottal return-phase scaling R_a = T_a / T_0 with pitch period T_0 so low-F0 baritone and phrase-final/sad phonation decelerates smoothly without 2-4 kHz buzz (0% = bit-exact v47).";
+    BaffleRelief:"Head+torso baffle depth","%",0.,150.,0.,"Chu-Warnock (2002) adult head+neck+torso diffraction baffle step relief relaxing the floating-sphere -5.2 dB cut below 520 Hz to restore natural 250-500 Hz chest/low-F1 resonance (0% = bit-exact v47).";
+    ChestRad:"Subglottal chest wall","%",0.,200.,0.,"Sundberg (1983) / Fant (1960) passive subglottal tracheal & sternum wall acoustic radiation (55-195 Hz) driven directly by physical tracheal pressure oscillation during voiced phonation (0% = bit-exact v47).";
 }
 pub const N: usize = SPECS.len();
 

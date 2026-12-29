@@ -176,6 +176,7 @@ pub struct MovingField {
     sub_low_floor: f64,
     head_allom: f64,
     head_scale: f64,
+    baffle_relief: f64,
     rad_state: f64,
     baffle_lo: f64,
     baffle_hi: f64,
@@ -317,6 +318,9 @@ impl MovingField {
         self.head_allom = head_allom.clamp(0., 2.);
         self.head_scale = (14.5 / fold_size_mm.max(8.0)).clamp(0.90, 1.38);
     }
+    pub fn set_baffle_relief(&mut self, baffle_relief: f64) {
+        self.baffle_relief = baffle_relief.clamp(0., 1.5);
+    }
     pub fn set_thermal_loss(&mut self, thermal_loss: f64) {
         let tl = thermal_loss.clamp(0., 2.);
         if (tl - self.thermal_loss).abs() > 1e-9 {
@@ -377,6 +381,7 @@ impl MovingField {
             sub_low_floor: 0.,
             head_allom: 0.,
             head_scale: 1.,
+            baffle_relief: 0.,
             rad_state: 0.,
             baffle_lo: 0.,
             baffle_hi: 0.,
@@ -897,7 +902,8 @@ impl MovingField {
             } else {
                 0.
             };
-            let step_depth = (0.45 + 0.16 * sb + 0.08 * mp + 0.14 * tb + ha_depth).clamp(0.45, 0.72);
+            let base_depth = 0.45 * (1. - 0.55 * self.baffle_relief);
+            let step_depth = (base_depth + 0.16 * sb + 0.08 * mp + 0.14 * tb + ha_depth).clamp(0.10, 0.72);
             let skull_baffled = radiated - (step_depth * skull_mix) * self.baffle_lo;
 
             let f_sub_base = (82. - 46. * self.sub_low_floor.min(1.0)).max(22.);

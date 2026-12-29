@@ -265,6 +265,9 @@ pub struct Voice {
     cprox_lo: f64,
     cprox_hi: f64,
     pop_lp: f64,
+    chest_dec: Decimator,
+    chest_hp: f64,
+    chest_lp: f64,
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -399,6 +402,9 @@ impl Voice {
             cprox_lo: 0.,
             cprox_hi: 0.,
             pop_lp: 0.,
+            chest_dec: Decimator::new(m),
+            chest_hp: 0.,
+            chest_lp: 0.,
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -793,6 +799,7 @@ impl Voice {
                 project.set_thermal_loss(c.fraction(ThermalLoss));
                 project.set_sub_low_floor(c.fraction(SubLowFloor));
                 project.set_head_allom(c.fraction(HeadAllom), c[FoldSize]);
+                project.set_baffle_relief(c.fraction(BaffleRelief));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
@@ -912,7 +919,14 @@ impl Voice {
                     // cover more gently (longer T_a -> warmer voice), while loud nuclei stay crisp.
                     let p_norm = (net.sub() / 700.0).clamp(0.28, 2.0);
                     let chink_soft = 1.0 + 0.55 * self.filtered.fraction(GlottalChink).clamp(0.0, 1.0);
-                    let tau = tau_base * chink_soft * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
+                    let pr = self.filtered.fraction(PeriodReturn).clamp(0., 2.);
+                    let period_scale = if pr > 0. && self.meter.f0 > 55. && base_chink_frac < 0.40 {
+                        let ratio = (185.0 / self.meter.f0).clamp(0.72, 2.20);
+                        (1.0 + pr * (ratio - 1.0)).clamp(0.65, 2.40)
+                    } else {
+                        1.0
+                    };
+                    let tau = tau_base * period_scale * chink_soft * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
                     let mr = self.filtered.fraction(MucosalRound).clamp(0.0, 2.0);
                     let tau1 = if mr > 0. { tau / (1.0 + 0.45 * mr) } else { tau };
                     // Asymmetric mucosal zipping: compliant closure follows T_a,
@@ -1086,6 +1100,7 @@ impl Voice {
                 self.meter.tick(area, dt, self.folds.layered);
                 self.flow += dt * 29. * (net.flow() - self.flow);
                 self.sub += dt * 29. * (net.sub() - self.sub);
+                self.chest_dec.push(net.sub());
                 if self.dec.push(y) {
                     let raw = Self::monitor_level(self.dec.value, self.folds.layered);
                     self.dc = raw - self.dc_prev + self.dc_k * self.dc;
@@ -1097,6 +1112,20 @@ impl Voice {
                         self.wall_dc_prev = wall;
                     }
                     let mut heard = self.dc + self.filtered.fraction(WallSound) * self.wall_dc;
+                    let crad = self.filtered.fraction(ChestRad);
+                    if crad > 0. {
+                        // v48: Sundberg (1983) / Fant (1960) passive subglottal tracheal & sternum
+                        // wall radiation (55-195 Hz) driven by physical tracheal acoustic pressure.
+                        // Automatically vanishes during silence, DC breath, and whisper.
+                        let a_hp = 1. - exp(-2. * PI * 55. / self.output_rate);
+                        let a_lp = 1. - exp(-2. * PI * 195. / self.output_rate);
+                        let sub_pa = self.chest_dec.value;
+                        self.chest_hp += a_hp * (sub_pa - self.chest_hp);
+                        let ac_sub = sub_pa - self.chest_hp;
+                        self.chest_lp += a_lp * (ac_sub - self.chest_lp);
+                        let chest_allom = (self.filtered[FoldSize] / 14.5).clamp(0.65, 1.40).powi(2);
+                        heard += crad.clamp(0., 2.0) * 4.5e-5 * chest_allom * self.chest_lp;
+                    }
                     let prox = self.filtered.fraction(CardioidProx);
                     if prox > 0. {
                         // v45: Near-field (20 cm) cardioid studio condenser pressure-gradient
@@ -2245,5 +2274,67 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.12, "v46 did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v48_period_return_baffle_relief_and_chest_rad_are_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldLayers, 2.);
+        base.set(Scan, 1.);
+        base.set(FoldSize, 15.2);
+        base.set(Support, 8.2);
+        base.set(WallLocality, 100.);
+        base.set(WallYield, 120.);
+        base.set(WallSound, 50.);
+        base.set(TractDamping, 20.);
+        base.set(FormantDamping, 45.);
+        base.set(StudioBooth, 155.);
+        base.set(SubLowFloor, 150.);
+        base.set(BoothTail, 120.);
+        base.set(BoothDiffuse, 360.);
+        base.set(HeadAllom, 160.);
+        base.set(CardioidProx, 140.);
+        base.set(PopSilk, 100.);
+        base.set(CloseMicProx, 50.);
+        base.set(ReturnPhase, 70.);
+
+        let mut explicit_zero = base.clone();
+        explicit_zero.set(PeriodReturn, 0.);
+        explicit_zero.set(BaffleRelief, 0.);
+        explicit_zero.set(ChestRad, 0.);
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "v48 controls at 0% must be bit-exact with v47");
+
+        let mut v48 = base;
+        v48.set(PeriodReturn, 60.);
+        v48.set(BaffleRelief, 60.);
+        v48.set(ChestRad, 80.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, v48);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "rms1={rms1}");
+        let diff: f64 = b0[4800..]
+            .iter()
+            .zip(&b1[4800..9600])
+            .map(|(&a, &b)| ((a - b) as f64).abs())
+            .sum::<f64>()
+            / 4800.;
+        assert!(diff > 1e-4, "v48 controls had negligible effect: diff={diff}");
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "v48 did not decay passively: tail_end={tail_end}, rms1={rms1}");
     }
 }
