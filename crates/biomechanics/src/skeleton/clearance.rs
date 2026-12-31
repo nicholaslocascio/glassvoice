@@ -5,6 +5,7 @@
 use super::{LIMITS, MASS, Skeleton, V};
 use chimera::math::{cos, sin};
 
+#[derive(Clone)]
 pub(crate) struct Clearance {
     planes: [([f64; 4], f64); 3],
     advance: V,

@@ -60,6 +60,7 @@ pub(super) fn rotate(a: &mut Matrix, r: &Matrix) {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Reference {
     pub(super) length: f64,
     pub(super) lips: f64,
@@ -106,6 +107,7 @@ impl Reference {
 
 /// Storage reserved before rendering. The target and the current mixture
 /// suffice even for a partially completed or interrupted move.
+#[derive(Clone)]
 pub(super) struct Glide {
     pub(super) moving: bool,
     pub(super) divergence: Matrix,
@@ -188,6 +190,8 @@ impl MovingField {
             self.formant_damping,
             self.low_formant_damping,
             self.thermal_loss,
+            self.mucosa_band,
+            self.natural_voice,
         );
         self.index = index;
     }

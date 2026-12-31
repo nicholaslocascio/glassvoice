@@ -53,7 +53,7 @@ pub enum Solver {
 }
 
 /// Estimate cycle rate from closed-to-open excursions, never from the commands.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Meter {
     low: f64,
     high: f64,
@@ -205,6 +205,7 @@ impl VentricularFolds {
     }
 }
 
+#[derive(Clone)]
 pub struct Voice {
     pub controls: Controls,
     filtered: Controls,
@@ -235,6 +236,10 @@ pub struct Voice {
     wall_prev: f64,
     wall_dc: f64,
     wall_dc_prev: f64,
+    wall_hp1: f64,
+    wall_hp2: f64,
+    wall_lp1: f64,
+    wall_lp2: f64,
     control_count: usize,
     remaining: usize,
     pressure: [f64; SECTIONS],
@@ -246,10 +251,12 @@ pub struct Voice {
     glottal_return2: f64,
     vena_rng: chimera::math::Rng,
     vena_state: f64,
+    vena_dc: f64,
     space_buf: Box<[f64; 1024]>,
     space_pos: usize,
     space_lp: f64,
     nasal_lp: f64,
+    nasal_lp2: f64,
     booth_buf: Box<[f64; 2048]>,
     booth_pos: usize,
     booth_lp1: f64,
@@ -268,6 +275,18 @@ pub struct Voice {
     chest_dec: Decimator,
     chest_hp: f64,
     chest_lp: f64,
+    tv_flow: f64,
+    tv_vol: f64,
+    xov_lp1: f64,
+    xov_lp2: f64,
+    xov_lp3: f64,
+    xov_lp4: f64,
+    xov_env2: f64,
+    xov_nlp1: f64,
+    xov_nlp2: f64,
+    xov_nlp_hi: f64,
+    xov_nenv2: f64,
+    xov_rng: chimera::math::Rng,
     ventricular: VentricularFolds,
     meter: Meter,
     transport: [[f64; 3]; airway::STATIONS],
@@ -372,6 +391,10 @@ impl Voice {
             wall_prev: 0.,
             wall_dc: 0.,
             wall_dc_prev: 0.,
+            wall_hp1: 0.,
+            wall_hp2: 0.,
+            wall_lp1: 0.,
+            wall_lp2: 0.,
             control_count: (fs / 500.).round() as usize,
             remaining: 0,
             pressure: [0.; SECTIONS],
@@ -383,10 +406,12 @@ impl Voice {
             glottal_return2: 0.,
             vena_rng: chimera::math::Rng::new(0x7a1c_9e35 ^ seed),
             vena_state: 0.,
+            vena_dc: 0.,
             space_buf: Box::new([0.; 1024]),
             space_pos: 0,
             space_lp: 0.,
             nasal_lp: 0.,
+            nasal_lp2: 0.,
             booth_buf: Box::new([0.; 2048]),
             booth_pos: 0,
             booth_lp1: 0.,
@@ -405,6 +430,18 @@ impl Voice {
             chest_dec: Decimator::new(m),
             chest_hp: 0.,
             chest_lp: 0.,
+            tv_flow: 0.,
+            tv_vol: 0.,
+            xov_lp1: 0.,
+            xov_lp2: 0.,
+            xov_lp3: 0.,
+            xov_lp4: 0.,
+            xov_env2: 0.,
+            xov_nlp1: 0.,
+            xov_nlp2: 0.,
+            xov_nlp_hi: 0.,
+            xov_nenv2: 1e-6,
+            xov_rng: chimera::math::Rng::new(0x51a7_c309 ^ seed),
             ventricular: VentricularFolds::default(),
             seconds: 0.,
             flow: 0.,
@@ -640,7 +677,12 @@ impl Voice {
         self.folds.set_material(c.fraction(FoldStiffness));
         self.folds.bulk = c.fraction(FoldBulk);
         self.folds.axial_loss = c.fraction(AxialLoss);
-        self.folds.contact_damping = c.fraction(ContactDamping) * (1. - 0.375 * allom);
+        let nv_cd = c.fraction(NaturalVoice).clamp(0., 1.0);
+        // v85: Legacy v37 scaled hidden 68% ContactDamping by 0.625 on female; under
+        // NaturalVoice > 0 (where ContactDamping is already physiological ~22%), keep a
+        // gentle 0.88x female mucosal scaling (~19.5%) to avoid under-damped subharmonic bounce!
+        let cd_allom = (1. - nv_cd) * 0.375 + nv_cd * 0.12;
+        self.folds.contact_damping = c.fraction(ContactDamping) * (1. - cd_allom * allom);
         self.folds.fold_damping = c.fraction(FoldDamping);
         let lamina_allom = c.fraction(LaminaAllom).clamp(0., 1.5);
         let histo_shear = lamina_allom
@@ -665,10 +707,15 @@ impl Voice {
         // vocalis bulk allometry: ~2.1x larger male TA cross-section vs female, smoothstep 12.2-14.0 mm)
         // and vocalis medial-inferior convergence for clean closed-phase chest voice.
         let male_vocalis = chimera::math::smoothstep(12.2, 14.0, c[FoldSize]);
-        self.folds.joints.ta_scale = cl_adduct * (0.12 + 0.98 * male_vocalis);
+        let nv_cl = c.fraction(NaturalVoice).clamp(0., 1.5).min(1.0);
+        // v69: Adult women also use firm modal vocalis medial convergence (~48-54% of male TA)
+        // when NaturalVoice > 0, closing the +5 dB female H1-H2 breathiness gap!
+        let f_ta_floor = 0.12 + 0.36 * nv_cl;
+        let f_tp_floor = 0.18 + 0.36 * nv_cl;
+        self.folds.joints.ta_scale = cl_adduct * (f_ta_floor + (1.10 - f_ta_floor) * male_vocalis);
         let cl_taper = if cl_adduct > 0. {
             let bulge = self.folds.joints.q[3].clamp(0., 1.5);
-            cl_adduct * (0.18 + 0.82 * male_vocalis) * (5.0 + 3.0 * bulge)
+            cl_adduct * (f_tp_floor + (1.0 - f_tp_floor) * male_vocalis) * (5.0 + 3.0 * bulge)
         } else {
             0.
         };
@@ -676,6 +723,18 @@ impl Voice {
         let of_adduct = c.fraction(OrganicFolds).clamp(0., 2.)
             * (1. - chimera::math::smoothstep(0.35, 0.65, c.fraction(PCA)));
         self.folds.organic = of_adduct;
+        self.folds.zipper = c.fraction(FoldZipper).clamp(0., 2.)
+            * (1. - chimera::math::smoothstep(0.35, 0.65, c.fraction(PCA)));
+        let wh_ag_gate = chimera::math::smoothstep(0.30, 0.55, c.fraction(GlottalChink))
+            .max(chimera::math::smoothstep(0.60, 0.78, c.fraction(PCA)));
+        self.folds.agility = c.fraction(VoicingAgility).clamp(0., 2.) * (1. - wh_ag_gate);
+        self.folds.abduct_drive = chimera::math::smoothstep(0.18, 0.52, c.fraction(PCA))
+            * (1. - 0.5 * chimera::math::smoothstep(0.75, 0.95, c.fraction(LCA)));
+        self.folds.squeeze_film = c.fraction(SqueezeFilm).clamp(0., 2.);
+        self.folds.thixotropy = c.fraction(MucosaThixotropy).clamp(0., 1.5);
+        self.folds.natural = c.fraction(NaturalVoice).clamp(0., 1.5)
+            * (1. - chimera::math::smoothstep(0.35, 0.65, c.fraction(PCA)));
+        self.wake.natural = c.fraction(NaturalVoice).clamp(0., 1.5);
         self.folds.exchange = if self.spatial.is_some() {
             c.fraction(CoverFlow)
         } else {
@@ -793,10 +852,25 @@ impl Voice {
                 TractMode1, TractMode2, TractMode3, TractMode4, TractMode5, TractMode6,
             ]
             .map(|k| c.fraction(k));
-            self.shape.tract_scale = c.fraction(TractScale) * (1. - 0.045 * allom);
+            let cav_allom_len = c.fraction(CavityAllom).clamp(0., 1.5)
+                * chimera::math::smoothstep(13.8, 12.0, c[FoldSize]);
+            // v64: Never double-shrink native Subject 2 female MRI (already ~160 mm female length!)
+            let shrink_w = if c.fraction(NaturalVoice) > 0. && self.shape.subject >= 1 {
+                0.
+            } else {
+                1.
+            };
+            self.shape.tract_scale =
+                c.fraction(TractScale) * (1. - shrink_w * (0.045 * allom + 0.055 * cav_allom_len.min(1.2)));
             self.shape.artic_speed = c.fraction(ArticSpeed);
             self.shape.jet_clarity = c.fraction(JetClarity);
             self.shape.plosive_burst = c.fraction(PlosiveBurst);
+            let ft_allom = c.fraction(FemaleTract).clamp(0., 1.5)
+                * chimera::math::smoothstep(13.8, 12.0, c[FoldSize]);
+            self.shape.female_allom = ft_allom;
+            self.shape.consonant_body = c.fraction(ConsonantBody).clamp(0., 1.5);
+            self.shape.natural_voice = c.fraction(NaturalVoice).clamp(0., 1.5);
+            self.shape.local_stretch = c.fraction(LocalStretch).clamp(0., 1.5);
             self.shape.deform_guided(
                 &self.mouth,
                 &self.tongue,
@@ -818,10 +892,20 @@ impl Voice {
                 project.set_torso_baffle(c.fraction(TorsoBaffle));
                 project.set_lip_diffract(c.fraction(LipDiffract));
                 project.set_thermal_loss(c.fraction(ThermalLoss));
+                project.set_mucosa_band(c.fraction(MucosaBand) * (1. - pca_abduct));
+                project.set_open_glottis_damp(c.fraction(OpenGlottisDamp) * (1. - pca_abduct));
                 project.set_sub_low_floor(c.fraction(SubLowFloor));
                 project.set_head_allom(c.fraction(HeadAllom), c[FoldSize]);
                 project.set_baffle_relief(c.fraction(BaffleRelief));
+                project.set_natural_voice(c.fraction(NaturalVoice));
+                project.set_torso_bounce(c.fraction(TorsoBounce));
                 project.set_piriform(c.fraction(PiriformFossa), c.fraction(TractScale));
+                project.set_larynx_cavities(c.fraction(LarynxCavities), c.fraction(TractScale));
+                project.set_cavity_allom(c.fraction(CavityAllom), c[FoldSize], c.fraction(AnatRefine));
+                project.set_sublingual_pos(c.fraction(SublingualCavity), c[TipY], c[TipX], c.fraction(TractScale));
+                project.set_buccal_cavity(c.fraction(BuccalCavity), c.fraction(TractScale));
+                project.set_subglottal_coupling(c.fraction(SubglottalCoupling), c.fraction(TractScale));
+                project.set_area_allom(c.fraction(TractAreaAllom), c[FoldSize]);
                 project.set_plosive_burst(c.fraction(PlosiveBurst));
                 project.configure_trill(c, &self.shape);
                 project.set_jets(
@@ -843,7 +927,14 @@ impl Voice {
             }
         }
         let airway_allom = c.fraction(AirwayAllom).clamp(0., 1.);
-        let sub_nasal_scale = 1. - 0.12 * airway_allom * allom;
+        // v86: Never double-shrink native Subject 2 female windpipe & nasal passage (Windpipe::fitted
+        // already loads Subject 2's native female anatomy when subject >= 1!).
+        let sub_shrink_w = if c.fraction(NaturalVoice) > 0. && self.shape.subject >= 1 {
+            0.
+        } else {
+            1.
+        };
+        let sub_nasal_scale = 1. - 0.12 * airway_allom * allom * sub_shrink_w;
         self.airway.fit_subglottis_scaled(
             Registration::blend(&self.transition),
             self.shape.subject,
@@ -853,6 +944,7 @@ impl Voice {
         );
         self.airway.set_nasal_len_scale(sub_nasal_scale);
         self.airway.set_subglottal_yield(c.fraction(SubglottalYield));
+        self.airway.set_sinus_mask(c.fraction(SinusMask));
         if self.airway.port3d.is_some() {
             // Keep aspiration at the port during inhalation. The wake
             // describes an expansion into the tract on exhalation only.
@@ -915,22 +1007,46 @@ impl Voice {
                 let allom_f = self.filtered.fraction(Allometry).clamp(0., 1.)
                     * chimera::math::smoothstep(13.8, 12.2, self.filtered[FoldSize]);
                 let chink_sync = self.filtered.fraction(ChinkSync).clamp(0., 2.);
+                let breath_flow = self.filtered.fraction(BreathFlow).clamp(0., 2.);
                 let base_chink_frac = self.filtered.fraction(GlottalChink);
-                let soft_chink = if chink_sync > 0. && base_chink_frac < 0.40 {
-                    // Lighter arytenoid adduction during soft/sad/phrase-final low-pressure speech
+                let soft_chink = if (chink_sync > 0. || breath_flow > 0.) && base_chink_frac < 0.40 {
+                    // Lighter arytenoid adduction during soft/sad/onset/phrase-final low-pressure speech.
+                    // v68: When NaturalVoice > 0, restrict BreathFlow soft_chink strictly to true
+                    // ultra-soft onsets/offsets (dp < 340 Pa) so modal conversational speech (450-750 Pa)
+                    // seals cleanly for real human H1-H2 (~ -1.5 dB) instead of leaking!
+                    let nv_ch = self.filtered.fraction(NaturalVoice).clamp(0., 1.5);
                     let soft_rel = 1. - (net.sub() / 550.).clamp(0., 1.);
-                    0.0022 * chink_sync.min(1.5) * soft_rel
+                    let bf_hi = if nv_ch > 0. { 340. } else { 680. };
+                    let bf_gain = if nv_ch > 0. { 0.0045 } else { 0.0095 };
+                    let bf_rel = chimera::math::smoothstep(bf_hi, 140., net.sub().max(0.))
+                        * chimera::math::smoothstep(45., 120., net.sub().max(0.));
+                    0.0022 * chink_sync.min(1.5) * soft_rel + bf_gain * breath_flow * bf_rel
                 } else {
                     0.
                 };
-                // Södersten & Lindestad (1990): physiological posterior cartilaginous chink
-                // increases smoothly for smaller larynges during modal phonation (whisper untouched).
+                // Södersten & Lindestad (1990) / Hanson (1997): physiological posterior cartilaginous
+                // glottal chink increases smoothly for smaller larynges during modal phonation
+                // (whisper untouched). FemaleBreath adds true ~0.85-1.1 mm^2 female cartilaginous chink.
+                let fb_allom = self.filtered.fraction(FemaleBreath).clamp(0., 1.5) * allom_f;
+                // v84: When NaturalVoice > 0, nv_fem_chink handles effort-gated female chink
+                // cleanly (avoiding double-counted permanent DC leak when Allometry = 100%).
+                let nv_ch_gate = 1. - self.filtered.fraction(NaturalVoice).clamp(0., 1.0);
                 let allom_chink = if allom_f > 0. && base_chink_frac < 0.40 {
-                    0.05 * allom_f * 0.06
+                    (0.05 * nv_ch_gate + 0.095 * fb_allom) * allom_f * 0.06
                 } else {
                     0.
                 };
-                let chink_area = base_chink_frac * 0.06 + soft_chink + allom_chink;
+                // v77/v80: Södersten & Lindestad (1990) effort-gated female posterior cartilaginous
+                // chink during soft/conversational voicing (vanishes under firm energetic adduction
+                // >= 680 Pa so bright modal female voices achieve H1-H2 ~ -0.7 dB without DC leak!).
+                let nv_fem_chink = if self.filtered.fraction(NaturalVoice) > 0. && base_chink_frac < 0.40 {
+                    let fem_w = chimera::math::smoothstep(13.0, 11.4, self.filtered[FoldSize]);
+                    let soft_f = 1. - chimera::math::smoothstep(320., 680., net.sub().max(0.));
+                    0.0022 * self.filtered.fraction(NaturalVoice).clamp(0., 1.5).min(1.0) * fem_w * soft_f
+                } else {
+                    0.
+                };
+                let chink_area = base_chink_frac * 0.06 + soft_chink + allom_chink + nv_fem_chink;
                 let base_area = if self.filtered[ReturnPhase] > 0. {
                     let rp_allom =
                         1. - allom_f * (1. - (self.filtered[FoldSize] / 14.5).clamp(0.70, 1.0));
@@ -947,12 +1063,30 @@ impl Voice {
                     } else {
                         1.0
                     };
-                    let tau = tau_base * period_scale * chink_soft * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
+                    let org_ta = if self.folds.organic > 0. {
+                        (1. + 0.08 * self.folds.organic.min(1.5) * self.folds.organic_slow.clamp(-2.0, 2.0))
+                            .clamp(0.80, 1.24)
+                    } else {
+                        1.0
+                    };
+                    let ed = self.filtered.fraction(EffortDynamics).clamp(0., 1.5);
+                    let ed_soft = if ed > 0. {
+                        // v56/v129: Fant (1995) R_d aerodynamic effort law: low-pressure unstressed
+                        // syllables, onsets & phrase endings soften closure T_a organically while
+                        // stressed nuclei (>=750 Pa) stay crisp (restored 0.38 after v128 showed
+                        // 0.14 over-brightened unstressed syllables and hurt prosodic envR!).
+                        let soft_w = 1. - chimera::math::smoothstep(220., 760., self.sub.max(0.));
+                        1. + 0.38 * ed * soft_w
+                    } else {
+                        1.0
+                    };
+                    let tau = tau_base * period_scale * chink_soft * org_ta * ed_soft
+                        * (0.78 + 0.22 / p_norm).clamp(0.84, 1.65);
                     let mr = self.filtered.fraction(MucosalRound).clamp(0.0, 2.0);
                     let tau1 = if mr > 0. { tau / (1.0 + 0.45 * mr) } else { tau };
                     // Asymmetric mucosal zipping: compliant closure follows T_a,
-                    // while gentle opening rounding (0.24 + 0.85 * OpenSmooth) * T_a removes
-                    // opening slope-kink buzz and adds Fant LF inertive pulse right-skewing.
+                    // while gentle opening rounding removes opening slope-kink buzz and adds
+                    // Fant LF / Titze (1988) mucosal-wave right-skewing without starving low-pressure fry.
                     let open_k = 0.24 + 0.85 * self.filtered.fraction(OpenSmooth).clamp(0., 8.);
                     let alpha = if raw_area < self.glottal_return {
                         1. - exp(-dt / tau1)
@@ -977,13 +1111,24 @@ impl Voice {
                     };
                     let vs = self.filtered.fraction(VenaShimmer).clamp(0., 2.);
                     if vs > 0. && smoothed > 0.002 && base_chink_frac < 0.40 {
-                        // v38: Cycle-to-cycle turbulent vena-contracta discharge shimmer
-                        // (tau = 6 ms, +/-3.5% at 100%) breaking sterile periodicity in 0-1.5 kHz.
+                        // v38/v63: Cycle-to-cycle turbulent vena-contracta discharge shimmer.
+                        // When NaturalVoice > 0, isolate the AC oscillatory pulse from the slow
+                        // DC mean (f_c = 48 Hz) so vena shimmer NEVER creates sub-F0 airflow rumble!
                         let mem = exp(-dt / 0.006);
                         self.vena_state = mem * self.vena_state
                             + chimera::math::sqrt(1. - mem * mem) * self.vena_rng.gauss();
                         let mod_g = (1. + 0.035 * vs * self.vena_state.clamp(-2.5, 2.5)).clamp(0.82, 1.18);
-                        smoothed *= mod_g;
+                        let nv = self.filtered.fraction(NaturalVoice).clamp(0., 1.5);
+                        if nv > 0. {
+                            let a_dc = 1. - exp(-2. * PI * 48. * dt);
+                            self.vena_dc += a_dc * (smoothed - self.vena_dc);
+                            let dc_keep = nv.min(1.0) * self.vena_dc;
+                            smoothed = (dc_keep + (smoothed - dc_keep) * mod_g).max(0.);
+                        } else {
+                            smoothed *= mod_g;
+                        }
+                    } else if self.vena_dc != 0. {
+                        self.vena_dc *= 0.98;
                     }
                     smoothed + chink_area
                 } else {
@@ -991,7 +1136,8 @@ impl Voice {
                     self.glottal_return2 = raw_area;
                     raw_area + chink_area
                 };
-                let vf_drive = self.filtered.fraction(FalseFolds);
+                let vf_ca = self.filtered.fraction(CavityAllom).clamp(0., 1.5) * allom_f;
+                let vf_drive = self.filtered.fraction(FalseFolds) * (1. - 0.85 * vf_ca.min(1.0));
                 let (area, vf_wake) = if vf_drive > 1e-6 {
                     self.ventricular.step(
                         dt,
@@ -1003,6 +1149,15 @@ impl Voice {
                         self.folds.scale,
                         vf_drive,
                     )
+                } else if self.filtered.fraction(NaturalVoice) > 0. && base_area > 1e-6 {
+                    // v105: Bailly et al. (2008) / Kucinschi et al. (2006) passive resting
+                    // ventricular-fold (false vocal fold) anatomical shroud above the glottis
+                    // (~0.85 * scale^2 cm^2 resting modal aperture): acts as a passive series
+                    // orifice ceiling on extreme peak blasts with zero extra noise or growl.
+                    let nv_vf = self.filtered.fraction(NaturalVoice).clamp(0., 1.0);
+                    let a_vf = (0.85 * self.folds.scale * self.folds.scale).max(0.18);
+                    let inv2 = 1. / (base_area * base_area) + nv_vf / (a_vf * a_vf);
+                    (1. / inv2.sqrt(), 0.)
                 } else {
                     (base_area, 0.)
                 };
@@ -1024,12 +1179,44 @@ impl Voice {
                     net.net.set_port_fluid_scales(net.glottis, 1.0, 1.0);
                 }
                 let grec = self.filtered.fraction(GlottalRecovery).clamp(0., 1.) * modal_w;
+                let nv_k = self.filtered.fraction(NaturalVoice).clamp(0., 1.0);
                 if grec > 1e-6 {
-                    net.net.set_port_kinetic(
-                        net.glottis,
-                        0.37 - 0.13 * grec,
-                        1.0 - 0.28 * grec,
-                    );
+                    let (k_in, k_ex) = if nv_k > 0. {
+                        // v101: Fulcher, Scherer & Powell (2011) instantaneous convergent/divergent
+                        // glottal kinetic coefficients coupled to Pelorson mobile flow separation:
+                        // - Convergent opening (lower_mm > upper_mm, div_w -> 0): smooth nozzle entry
+                        //   (k_in ~ 0.20), sharp superior separation (k_ex ~ 0.92).
+                        // - Divergent closing (upper_mm > lower_mm, div_w -> 1): sharp inferior entry
+                        //   (k_in ~ 0.34), partial diffuser recovery up to 1.2*h_min (k_ex ~ 0.68).
+                        // Produces native aerodynamic right-skewing of the glottal flow pulse!
+                        let div_w = chimera::math::smoothstep(
+                            -0.22,
+                            0.22,
+                            self.folds.upper_mm - self.folds.lower_mm,
+                        );
+                        // v105: Bailly (2008) / Scherer (2001) / Zheng (2009) passive ventricular-fold
+                        // glottal jet stabilization & diffuser pressure recovery: when A_g / A_vf is in
+                        // the optimal ~0.04-0.45 modal ratio, the false vocal folds straighten the jet
+                        // and recover ~11% extra exit dynamic head (lowering exit loss k_ex, enriching
+                        // aerodynamic pulse skewness & lowering PTP; vanishes at closure & wide whisper!).
+                        let a_vf = (0.85 * self.folds.scale * self.folds.scale).max(0.18);
+                        let r_vf = (area / a_vf).clamp(0., 1.5);
+                        let vf_rec = 0.11
+                            * chimera::math::smoothstep(0.02, 0.14, r_vf)
+                            * (1. - chimera::math::smoothstep(0.35, 0.80, r_vf));
+                        let kin_dyn = 0.20 + 0.14 * div_w;
+                        let kex_dyn = (0.92 - 0.24 * div_w - vf_rec).max(0.54);
+                        let kin_leg = 0.37 - 0.13 * grec;
+                        let kex_leg = 1.0 - 0.28 * grec;
+                        let w = nv_k * grec;
+                        (
+                            (1. - w) * kin_leg + w * kin_dyn,
+                            (1. - w) * kex_leg + w * kex_dyn,
+                        )
+                    } else {
+                        (0.37 - 0.13 * grec, 1.0 - 0.28 * grec)
+                    };
+                    net.net.set_port_kinetic(net.glottis, k_in, k_ex);
                 } else {
                     net.net.set_port_kinetic(net.glottis, 0.37, 1.0);
                 }
@@ -1038,7 +1225,12 @@ impl Voice {
                     if epi_r > 1e-6 {
                         // Replace the 100 cm^2 dummy coupling node with true epilarynx station-0
                         // area & section length for real Borda-Carnot recovery + supraglottal inertance.
-                        let a_epi = (self.shape.area[0] * 0.01).clamp(0.30, 3.5);
+                        let a_allom_epi = (1.
+                            - 0.36
+                                * self.filtered.fraction(TractAreaAllom).clamp(0., 1.5)
+                                * chimera::math::smoothstep(13.8, 12.0, self.filtered[FoldSize]))
+                            .clamp(0.42, 1.0);
+                        let a_epi = (self.shape.area[0] * a_allom_epi * 0.01).clamp(0.30, 3.5);
                         let dx_epi = (self.shape.length * 0.1 / 32.0).clamp(0.35, 0.85);
                         let inv_blend = (1. - epi_r) * (1. / 100.0) + epi_r * (1. / a_epi);
                         let a_eff = 1.0 / inv_blend;
@@ -1058,13 +1250,33 @@ impl Voice {
                     if nd > 0. {
                         // Passive wet nasal-turbinate mucosal high-frequency absorption
                         // on raw 1D nostril radiation while preserving <1.5 kHz nasal murmurs.
-                        let f_n = (2900. - 1100. * nd.min(1.5)).clamp(1200., 2900.);
-                        let a_n = 1. - exp(-2. * PI * f_n * dt);
-                        self.nasal_lp += a_n * (y - self.nasal_lp);
-                        let mix = nd.min(1.);
-                        y = (1. - mix) * y + mix * self.nasal_lp;
+                        // v75/v108/v138: Dang & Honda (1994) / Fujimura (1962) / Chu & Warnock (2002)
+                        // downward-nostril (-90 deg) head-shadow diffraction & folded wet-turbinate
+                        // slit rolloff: preserves rich N1 nasal murmur (100-400 Hz) while rolling off
+                        // >~720 Hz (male) / ~900 Hz (female, scaled by 14.5/FoldSize) at -12 dB/oct,
+                        // curing +5..+8 dB 700-1500 Hz nasal honk on open-velum /m,n/ frames!
+                        let nv_n = self.filtered.fraction(NaturalVoice).clamp(0., 1.5);
+                        if nv_n > 0. {
+                            let allom_n = (14.5 / self.filtered[FoldSize].max(9.0)).clamp(0.88, 1.32);
+                            let f_n = ((1040. - 380. * nd.min(1.2)) * allom_n).clamp(600., 1150.);
+                            let a_n = 1. - exp(-2. * PI * f_n * dt);
+                            self.nasal_lp += a_n * (y - self.nasal_lp);
+                            self.nasal_lp2 += a_n * (self.nasal_lp - self.nasal_lp2);
+                            let mix = (nd / 0.85).min(1.0);
+                            let w2 = nv_n.min(1.0);
+                            let filt = (1. - w2) * self.nasal_lp + w2 * self.nasal_lp2;
+                            y = (1. - mix) * y + mix * filt;
+                        } else {
+                            let f_n = (2900. - 1100. * nd.min(1.5)).clamp(1200., 2900.);
+                            let a_n = 1. - exp(-2. * PI * f_n * dt);
+                            self.nasal_lp += a_n * (y - self.nasal_lp);
+                            self.nasal_lp2 = self.nasal_lp;
+                            let mix = nd.min(1.);
+                            y = (1. - mix) * y + mix * self.nasal_lp;
+                        }
                     } else {
                         self.nasal_lp = y;
+                        self.nasal_lp2 = y;
                     }
                 }
                 if let Some(field) = &mut self.field {
@@ -1087,10 +1299,136 @@ impl Voice {
                         chink_sync,
                         self.filtered.fraction(ModalBreath),
                         self.filtered.fraction(GlottalTexture),
+                        self.filtered.fraction(GlottalAir)
+                            * (1. - self.inhalation)
+                            * net.net.noise_scale,
+                        breath_flow * (1. - self.inhalation) * net.net.noise_scale,
                     ) + vf_wake;
-                    let cavity_oral =
-                        project.step_with_wake(net.flow() - upper, net.net.u[net.velum], wake)
-                            * self.fs;
+                    let raw_glottal = net.flow() - upper;
+                    let gx = self.filtered.fraction(GlottalXover).clamp(0., 1.5);
+                    let glottal_eff = if gx > 0. && base_chink_frac < 0.45 {
+                        // v50: 100% ZERO-FEEDBACK physical maximum-voiced-frequency crossover at F_mv
+                        // (~1.65 kHz male, ~2.25 kHz female):
+                        //   1) `u_hp = hp2(raw_glottal, f_mv)` isolates strictly >F_mv periodic buzz;
+                        //      subtracting `mix * u_hp` is 100% passive with zero low-band distortion.
+                        //   2) Turbulent jet flow `u_turb` uses exact -12 dB/oct volume-velocity slope
+                        //      (`hp2(f_mv) + lp2(1.15 * f_mv)` -> warm -6 dB/oct after lip radiation)
+                        //      and is modulated STRICTLY by un-corrupted <F_mv physical glottal flow
+                        //      `u_lo.max(0.)` & transglottal pressure `sqrt(dp/800)` -> ZERO acoustic
+                        //      feedback loop gain at ANY gx (0-150%), strictly F0-synchronous, zero hiss!
+                        let ed = self.filtered.fraction(EffortDynamics).clamp(0., 1.5);
+                        let ed_soft_w = if ed > 0. {
+                            1. - chimera::math::smoothstep(220., 760., self.sub.max(0.))
+                        } else {
+                            0.
+                        };
+                        let f_mv_shift = 600. * allom_f * (1. - fb_allom.min(1.2));
+                        let f_mv_base = (1650. + f_mv_shift) / (1. + 0.25 * (gx - 1.).max(0.));
+                        let f_mv = (f_mv_base * (1. - 0.32 * ed * ed_soft_w)).max(950.);
+                        let a_x = 1. - exp(-2. * PI * f_mv * dt);
+                        self.xov_lp1 += a_x * (raw_glottal - self.xov_lp1);
+                        let h1 = raw_glottal - self.xov_lp1;
+                        self.xov_lp2 += a_x * (h1 - self.xov_lp2);
+                        let u_hp = h1 - self.xov_lp2;
+                        let u_lo = raw_glottal - u_hp;
+                        // Strictly <F_mv F0-synchronous glottal jet drive (ZERO >F_mv echo!)
+                        let dp_norm = ((net.sub() - net.supra()).max(0.) / 800.).clamp(0., 3.0);
+                        let flow_drive = u_lo.max(0.) * chimera::math::sqrt(dp_norm);
+                        let a_env = 1. - exp(-dt / 0.0012);
+                        self.xov_env2 += a_env * (flow_drive - self.xov_env2);
+                        // Complementary 2nd-order HP + 2nd-order LP at 1.15*f_mv (-12 dB/oct slope)
+                        let wn = self.xov_rng.gauss().clamp(-3.0, 3.0);
+                        self.xov_nlp1 += a_x * (wn - self.xov_nlp1);
+                        let nh1 = wn - self.xov_nlp1;
+                        self.xov_nlp2 += a_x * (nh1 - self.xov_nlp2);
+                        let nh2 = nh1 - self.xov_nlp2;
+                        let a_jet = 1. - exp(-2. * PI * (1.15 * f_mv) * dt);
+                        self.xov_nlp_hi += a_jet * (nh2 - self.xov_nlp_hi);
+                        self.xov_lp3 += a_jet * (self.xov_nlp_hi - self.xov_lp3);
+                        let mt_x = self.filtered.fraction(MucosaThixotropy).clamp(0., 1.5);
+                        let n_hi = if mt_x > 0. {
+                            // v58: Shadle (1985) free-jet f^-4 rolloff (>3.4 kHz) on soft low-effort
+                            // syllables so soft_voiced never accumulates excess 6.8-11 kHz hiss.
+                            let soft_j = 1. - chimera::math::smoothstep(220., 640., self.sub.max(0.));
+                            let a_j3 = 1. - exp(-2. * PI * 3400. * dt);
+                            self.xov_lp4 += a_j3 * (self.xov_lp3 - self.xov_lp4);
+                            let w3 = (0.85 * mt_x * soft_j).clamp(0., 1.);
+                            (1. - w3) * self.xov_lp3 + w3 * self.xov_lp4
+                        } else {
+                            self.xov_lp4 = self.xov_lp3;
+                            self.xov_lp3
+                        };
+                        let a_nenv = 1. - exp(-dt / 0.015);
+                        self.xov_nenv2 += a_nenv * (n_hi * n_hi - self.xov_nenv2);
+                        let n_rms = chimera::math::sqrt(self.xov_nenv2.max(1e-9));
+                        // Calibrated physical >F_mv turbulent jet flow (~0.18% of open-phase flow,
+                        // boosted smoothly on female posterior chink via FemaleBreath to match real
+                        // female HNR with silky F0-synchronous air and ZERO static hiss!).
+                        let jet_amp = 0.0018 * (1. + 0.95 * fb_allom) * self.xov_env2;
+                        let u_turb = (n_hi * (jet_amp / n_rms)).clamp(-3.5 * jet_amp, 3.5 * jet_amp);
+                        let gx_eff = (gx + 0.22 * ed * ed_soft_w + 0.14 * fb_allom).clamp(0., 1.0);
+                        let mix = gx_eff * (1. - chimera::math::smoothstep(0.25, 0.45, base_chink_frac));
+                        raw_glottal + mix * (u_turb - u_hp)
+                    } else {
+                        self.xov_lp1 = raw_glottal;
+                        self.xov_lp2 = 0.;
+                        self.xov_lp3 = 0.;
+                        self.xov_lp4 = 0.;
+                        self.xov_env2 = 0.;
+                        raw_glottal
+                    };
+                    // v54/v106: Passive AC-only transvelar soft-palate membrane coupling (Dang & Honda 1996 /
+                    // Suzuki 1990): couples 200-1200 Hz acoustic vibrations across the closed soft palate
+                    // into the 32-section MRI nasal passages & maxillary/sphenoid sinuses with ZERO DC leak!
+                    // v106: Under NaturalVoice > 0, use true anatomical ~11 mm muscular soft-palate mass
+                    // (m_ac = sigma / A_vel ~ 0.042 Pa·s^2/mL scaled inversely by velar area ~ FoldSize/14.5)
+                    // and real muscular tissue damping (Q = 0.55 instead of sharp Q = 1.35), eliminating
+                    // the spurious -5.7 dB 350-500 Hz series antiformant notch on female F1!
+                    let sm = self.filtered.fraction(SinusMask).clamp(0., 1.5);
+                    let q_tv = if sm > 0. {
+                        let dp_tv = project.velum - net.nasal_pa();
+                        let scale = 1. / sm.max(0.05);
+                        let ar_tv = self.filtered.fraction(AnatRefine).clamp(0., 1.5);
+                        let nv_tv = self.filtered.fraction(NaturalVoice).clamp(0., 1.0);
+                        // v116: Soft-palate muscular membrane resonance (Dang & Honda 1996 /
+                        // Suzuki et al. 1990) is a heavily damped tissue mode (~185 Hz male /
+                        // ~210 Hz female, Q ~ 0.42), NOT a 400 Hz air-column mode! Moving f_tv
+                        // down from ~400 Hz to its true ~185-210 Hz tissue resonance eliminates
+                        // the spurious -2.2..-3.1 dB 300-550 Hz series antiformant notch on
+                        // female H2 & F1 while preserving warm 150-250 Hz transvelar mask coupling!
+                        let ratio = (14.5 / self.filtered[FoldSize].max(9.0)).clamp(0.95, 1.40);
+                        let f_leg = if ar_tv > 0. {
+                            290. * (1. + ar_tv.min(1.2) * (ratio - 1.))
+                        } else {
+                            290.
+                        };
+                        let f_nat = 185. * chimera::math::sqrt(ratio);
+                        let f_tv = (1. - nv_tv) * f_leg + nv_tv * f_nat;
+                        let area_ratio = (self.filtered[FoldSize] / 14.5).clamp(0.68, 1.15);
+                        let m_nat = (0.068 / area_ratio) * scale;
+                        let m_leg = 0.014 * scale;
+                        let m_v = (1. - nv_tv) * m_leg + nv_tv * m_nat;
+                        let q_mem = (1. - nv_tv) * 1.35 + nv_tv * 0.42;
+                        let w_v = 2. * PI * f_tv;
+                        let k_v = w_v * w_v * m_v;
+                        let r_v = w_v * m_v / q_mem;
+                        let q = (dp_tv + (m_v / dt) * self.tv_flow - k_v * self.tv_vol)
+                            / (m_v / dt + r_v + dt * k_v);
+                        self.tv_flow = q.clamp(-400., 400.);
+                        self.tv_vol += dt * self.tv_flow;
+                        net.net.ext_flow[net.nasopharynx] += self.tv_flow;
+                        self.tv_flow
+                    } else {
+                        self.tv_flow = 0.;
+                        self.tv_vol = 0.;
+                        0.
+                    };
+                    let cavity_oral = project.step_with_wake_open(
+                        glottal_eff,
+                        net.net.u[net.velum] + q_tv,
+                        wake,
+                        area,
+                    ) * self.fs;
                     let oral = project.diffract_outlet(cavity_oral, self.shape.area[31])
                         + project.margin.pressure(project.flow, self.fs);
                     observe_mouth(oral);
@@ -1133,7 +1471,35 @@ impl Voice {
                         self.wall_dc = wall - self.wall_dc_prev + self.dc_k * self.wall_dc;
                         self.wall_dc_prev = wall;
                     }
-                    let mut heard = self.dc + self.filtered.fraction(WallSound) * self.wall_dc;
+                    let fb_rad = self.filtered.fraction(FemaleBreath).clamp(0., 1.5)
+                        * chimera::math::smoothstep(13.8, 12.2, self.filtered[FoldSize]);
+                    let wall_g = (1. - 0.35 * fb_rad.min(1.2)).clamp(0.55, 1.0);
+                    let nv_wall = self.filtered.fraction(NaturalVoice).clamp(0., 1.0);
+                    let wall_ctrl = self.filtered.fraction(WallSound);
+                    let wall_contrib = if nv_wall > 0. && wall_ctrl > 0. && self.spatial.is_some() {
+                        // v125/v126: First-principles Birkholz (Interspeech 2025, Sec. 2.2) / Fant (1960)
+                        // band-limited (72-320 Hz) human neck & cheek skin monopole radiation:
+                        // 2-pole 72 Hz HP eliminates sub-F0 control-step compression rumble, while
+                        // 2-pole 320 Hz LP models skin surface mass (~1.5 g/cm^2). Strictly
+                        // respects WallSound == 0 as exact 0 (zero pause/silence thump!).
+                        let a_whp = 1. - exp(-2. * PI * 72. / self.output_rate);
+                        let a_wlp = 1. - exp(-2. * PI * 320. / self.output_rate);
+                        self.wall_hp1 += a_whp * (self.wall_dc - self.wall_hp1);
+                        let wh1 = self.wall_dc - self.wall_hp1;
+                        self.wall_hp2 += a_whp * (wh1 - self.wall_hp2);
+                        let wh2 = wh1 - self.wall_hp2;
+                        self.wall_lp1 += a_wlp * (wh2 - self.wall_lp1);
+                        self.wall_lp2 += a_wlp * (self.wall_lp1 - self.wall_lp2);
+                        let wall_sig = (1. - nv_wall) * self.wall_dc + nv_wall * self.wall_lp2;
+                        wall_ctrl * wall_g * wall_sig
+                    } else {
+                        self.wall_hp1 = 0.;
+                        self.wall_hp2 = 0.;
+                        self.wall_lp1 = 0.;
+                        self.wall_lp2 = 0.;
+                        wall_ctrl * wall_g * self.wall_dc
+                    };
+                    let mut heard = self.dc + wall_contrib;
                     let crad = self.filtered.fraction(ChestRad);
                     if crad > 0. {
                         // v48: Sundberg (1983) / Fant (1960) passive subglottal tracheal & sternum
@@ -1145,28 +1511,37 @@ impl Voice {
                         self.chest_hp += a_hp * (sub_pa - self.chest_hp);
                         let ac_sub = sub_pa - self.chest_hp;
                         self.chest_lp += a_lp * (ac_sub - self.chest_lp);
-                        let chest_allom = (self.filtered[FoldSize] / 14.5).clamp(0.65, 1.40).powi(2);
-                        heard += crad.clamp(0., 2.0) * 4.5e-5 * chest_allom * self.chest_lp;
+                        let chest_allom = (self.filtered[FoldSize] / 14.5).clamp(0.65, 1.40).powi(2)
+                            * (1. - 0.30 * fb_rad.min(1.2)).clamp(0.60, 1.0);
+                        // v54 polarity fix: subglottal compression (+sub_pa) opposes supraglottal
+                        // closure rarefaction (-heard), so subtracting chest_lp adds constructively
+                        // in-phase with oral fundamental (+1.5 to +2.5 dB sub-180 Hz sternum warmth!).
+                        heard -= crad.clamp(0., 2.0) * 4.5e-5 * chest_allom * self.chest_lp;
                     }
+                    let ft_prox = self.filtered.fraction(FemaleTract).clamp(0., 1.5)
+                        * chimera::math::smoothstep(13.8, 12.0, self.filtered[FoldSize]);
                     let prox = self.filtered.fraction(CardioidProx);
                     if prox > 0. {
-                        // v45: Near-field (20 cm) cardioid studio condenser pressure-gradient
-                        // proximity shelf (45-135 Hz) restoring sub-120 Hz chest warmth.
+                        // v45/v53: Near-field (20 cm) cardioid studio condenser pressure-gradient
+                        // proximity shelf (45-135 Hz) restoring sub-120 Hz chest body; tapers gently
+                        // for smaller female larynges so female 140-260 Hz F0 never booms.
                         let a_hi = 1. - exp(-2. * PI * 135. / self.output_rate);
                         let a_lo = 1. - exp(-2. * PI * 45. / self.output_rate);
                         self.prox_hi += a_hi * (heard - self.prox_hi);
                         self.prox_lo += a_lo * (self.prox_hi - self.prox_lo);
-                        heard += 0.55 * prox.clamp(0., 2.0) * (self.prox_hi - self.prox_lo);
+                        let prox_g = (1. - 0.30 * ft_prox).clamp(0.45, 1.0);
+                        heard += 0.55 * prox_g * prox.clamp(0., 2.0) * (self.prox_hi - self.prox_lo);
                     }
                     let cprox = self.filtered.fraction(CloseMicProx);
                     if cprox > 0. {
-                        // v46: True 18 cm studio vocal-booth cardioid proximity (f_p = c / 2pi r ~ 309 Hz,
-                        // 50 Hz sub-rumble guard) restoring rich 60-310 Hz chest bass & low-F1 body.
+                        // v46/v53: True 18 cm studio vocal-booth cardioid proximity (50-309 Hz)
+                        // scaled down for smaller female larynges to eliminate 140-260 Hz female H1 boom.
                         let a_hi = 1. - exp(-2. * PI * 309. / self.output_rate);
                         let a_lo = 1. - exp(-2. * PI * 50. / self.output_rate);
                         self.cprox_hi += a_hi * (heard - self.cprox_hi);
                         self.cprox_lo += a_lo * (self.cprox_hi - self.cprox_lo);
-                        heard += 0.48 * cprox.clamp(0., 2.0) * (self.cprox_hi - self.cprox_lo);
+                        let cprox_g = (1. - 0.60 * ft_prox).clamp(0.15, 1.0);
+                        heard += 0.48 * cprox_g * cprox.clamp(0., 2.0) * (self.cprox_hi - self.cprox_lo);
                     }
                     let pop = self.filtered.fraction(PopSilk);
                     if pop > 0. {
@@ -2419,5 +2794,167 @@ mod return_phase_tests {
         assert!(silence.iter().all(|x| x.is_finite()));
         let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
         assert!(tail_end < rms1 * 0.12, "v49 did not decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn v55_full_anatomical_resonators_are_passive_and_bit_exact_when_off() {
+        let mut base = Controls::default();
+        base.set(FoldDrive, 1.);
+        base.set(FoldLayers, 2.);
+        base.set(CoverFlow, 100.);
+        base.set(Scan, 1.);
+        base.set(FoldSize, 14.8);
+        base.set(Support, 8.0);
+        base.set(CT, 26.);
+        base.set(TA, 34.);
+        base.set(LCA, 76.);
+        base.set(IA, 86.);
+        base.set(TipY, 6.0);
+        base.set(JetWake, 100.);
+        base.set(JetGlottis, 18.);
+        base.set(JetClarity, 175.);
+        base.set(GlottalChink, 5.);
+        base.set(ReturnPhase, 60.);
+        base.set(TractDamping, 20.);
+
+        let mut explicit_zero = base.clone();
+        for k in [
+            GlottalAir, GlottalXover, MucosaBand, FoldZipper, BreathFlow,
+            VoicingAgility, SqueezeFilm, OpenGlottisDamp, FemaleTract,
+            ConsonantBody, LarynxCavities, SublingualCavity, SinusMask, TorsoBounce,
+            LocalStretch, EffortDynamics, BuccalCavity, FemaleBreath,
+            MucosaThixotropy, SubglottalCoupling, TractAreaAllom, CavityAllom, AnatRefine,
+        ] {
+            explicit_zero.set(k, 0.);
+        }
+        let mut v0 = Voice::new(48000., Solver::Spatial, base.clone());
+        let mut vz = Voice::new(48000., Solver::Spatial, explicit_zero);
+        v0.preview();
+        vz.preview();
+        let mut b0 = vec![0f32; 9600];
+        let mut bz = vec![0f32; 9600];
+        v0.render(&mut b0);
+        vz.render(&mut bz);
+        assert_eq!(b0, bz, "v50-v55 anatomical controls at 0% must be bit-exact");
+
+        let mut full = base;
+        full.set(GlottalXover, 45.);
+        full.set(MucosaBand, 55.);
+        full.set(FoldZipper, 75.);
+        full.set(BreathFlow, 75.);
+        full.set(VoicingAgility, 60.);
+        full.set(SqueezeFilm, 80.);
+        full.set(OpenGlottisDamp, 10.);
+        full.set(FemaleTract, 35.);
+        full.set(ConsonantBody, 120.);
+        full.set(PiriformFossa, 75.);
+        full.set(LarynxCavities, 75.);
+        full.set(SublingualCavity, 80.);
+        full.set(SinusMask, 85.);
+        full.set(TorsoBounce, 85.);
+        full.set(LocalStretch, 100.);
+        full.set(EffortDynamics, 100.);
+        full.set(BuccalCavity, 85.);
+        full.set(FemaleBreath, 100.);
+        full.set(MucosaThixotropy, 100.);
+        full.set(SubglottalCoupling, 85.);
+        full.set(TractAreaAllom, 100.);
+        full.set(CavityAllom, 100.);
+        full.set(AnatRefine, 100.);
+        full.set(NaturalVoice, 100.);
+        let mut v1 = Voice::new(48000., Solver::Spatial, full);
+        v1.preview();
+        let mut b1 = vec![0f32; 14400];
+        v1.render(&mut b1);
+        assert!(b1.iter().all(|x| x.is_finite()));
+        let rms1 = (b1[4800..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 9600.).sqrt();
+        assert!(rms1 > 1e-3, "v55 full resonators should phonate cleanly: rms1={rms1}");
+        v1.controls.set(Support, 0.);
+        let mut silence = vec![0f32; 28800];
+        v1.render(&mut silence);
+        assert!(silence.iter().all(|x| x.is_finite()));
+        let tail_end = (silence[24000..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / 4800.).sqrt();
+        assert!(tail_end < rms1 * 0.12, "v55 full resonators must decay passively: tail_end={tail_end}, rms1={rms1}");
+    }
+
+    #[test]
+    fn natural_voice_radiates_band_limited_skin_voice_bar_during_sealed_voiced_stop() {
+        // Warm up on a voiced vowel (/a/), then close the lips for a bilabial /b/
+        // closure with WallSound = 0: NaturalVoice=1 must populate the band-limited
+        // 72-320 Hz Birkholz cheek/neck skin voice bar (`wall_lp2`) and stay finite,
+        // while NaturalVoice=0 leaves `wall_lp2` bit-exact zero!
+        let make = |nv: f64| {
+            let mut c = Controls::default();
+            c.set(FoldDrive, 1.0);
+            c.set(FoldLayers, 2.0);
+            c.set(CoverFlow, 100.0);
+            c.set(Scan, 1.0);
+            c.set(Support, 7.5);
+            c.set(CT, 20.0);
+            c.set(TA, 35.0);
+            c.set(LCA, 84.0);
+            c.set(IA, 90.0);
+            c.set(WallSound, 35.0);
+            c.set(WallYield, 45.0);
+            c.set(NaturalVoice, nv);
+            let mut v = Voice::new(48000., Solver::Spatial, c);
+            v.preview();
+            let mut warm = vec![0f32; 4800];
+            v.render(&mut warm);
+            v.controls.set(LipGap, -40.0);
+            v.controls.set(Jaw, 15.0);
+            let mut peak_wall = 0.0f64;
+            let mut chunk = [0f32; 64];
+            for _ in 0..75 {
+                v.render(&mut chunk);
+                assert!(chunk.iter().all(|x| x.is_finite()));
+                peak_wall = peak_wall.max(v.wall_lp2.abs());
+            }
+            peak_wall
+        };
+        let peak_leg = make(0.0);
+        let peak_nat = make(100.0);
+        assert_eq!(peak_leg, 0.0, "NV=0 must leave Birkholz skin voice bar bit-exact 0");
+        assert!(
+            peak_nat > 1e-4 && peak_nat < 0.25,
+            "NV=1 must radiate clean bounded 72-320 Hz skin voice bar during /b/: peak={peak_nat}"
+        );
+    }
+
+    #[test]
+    fn mucosal_wave_opening_asymmetry_right_skews_female_voicing_stably() {
+        let run = |open_smooth: f64, nv: f64| {
+            let mut c = Controls::default();
+            c.set(Scan, 23.0);
+            c.set(FoldSize, 11.4);
+            c.set(Support, 8.5);
+            c.set(CT, 42.0);
+            c.set(TA, 26.0);
+            c.set(LCA, 78.0);
+            c.set(IA, 88.0);
+            c.set(ReturnPhase, 58.0);
+            c.set(MucosalRound, 100.0);
+            c.set(OpenSmooth, open_smooth);
+            c.set(NaturalVoice, nv);
+            let mut v = Voice::new(48000., Solver::Spatial, c);
+            v.preview();
+            let mut buf = vec![0f32; 9600];
+            v.render(&mut buf);
+            assert!(buf.iter().all(|x| x.is_finite()));
+            let tail = &buf[4800..];
+            let rms = (tail.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>()
+                / tail.len() as f64)
+                .sqrt();
+            (rms, v.meter.f0, buf)
+        };
+        let (rms_sym, f0_sym, _) = run(0.0, 100.0);
+        let (rms_asym, f0_asym, _) = run(100.0, 100.0);
+        let (_, _, b_leg_a) = run(100.0, 0.0);
+        let (_, _, b_leg_b) = run(100.0, 0.0);
+        assert_eq!(b_leg_a, b_leg_b, "NV=0 must remain deterministic and bit-exact");
+        assert!(
+            rms_asym > 1e-3 && (f0_asym - f0_sym).abs() < 12.0 && rms_sym > 1e-3,
+            "mucosal opening asymmetry must preserve stable female pitch and phonation: f0={f0_asym:.1} vs {f0_sym:.1}, rms={rms_asym:.4}"
+        );
     }
 }

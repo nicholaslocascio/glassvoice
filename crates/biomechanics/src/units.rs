@@ -17,7 +17,7 @@ const TIME: [f64; 2] = [0.035, 0.015];
 // h(t) = t exp(-t/tau) / tau². Sum spikes before applying the second
 // integrator. The weights below integrate the individual firing offsets
 // within each control tick. No waveform-sized buffers are needed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Twitch {
     first: f64,
     force: f64,
@@ -35,6 +35,7 @@ impl Twitch {
     }
 }
 
+#[derive(Clone)]
 struct Pool<const M: usize> {
     rng: Rng,
     intervals: [[f64; M]; GROUPS],
@@ -119,6 +120,7 @@ impl<const M: usize> Pool<M> {
 // A low-frequency signal shared by the motor units of one muscle.
 // A first-order process with a time step independent stationary variance.
 // The bandwidth and effort scale are hypotheses, not measured EMG.
+#[derive(Clone)]
 struct Drive {
     rng: Rng,
     state: f64,
@@ -142,6 +144,7 @@ impl Drive {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Recruitment {
     ct: Pool<44>,
     ta: Pool<35>,

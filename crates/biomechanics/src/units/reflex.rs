@@ -6,6 +6,7 @@
 use chimera::math::{exp, tanh};
 const N: usize = 64;
 
+#[derive(Clone)]
 pub(super) struct Reflex {
     memory: [f64; N],
     next: usize,

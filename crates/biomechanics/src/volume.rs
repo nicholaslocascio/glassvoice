@@ -90,6 +90,7 @@ fn valid_grid(data: &[u8]) -> bool {
     true
 }
 
+#[derive(Clone)]
 struct Voxel {
     pos: [f64; 3],
     station: usize,
@@ -107,18 +108,20 @@ struct Air {
     sweep: f64,
     delta: f64,
 }
+#[derive(Clone)]
 struct Link {
     a: u16,
     b: u16,
     mobility: f32,
     flow: f64,
 }
+#[derive(Clone)]
 struct Aperture {
     area: f64,
     conductance: f64,
     axial: f64,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Port(Vec<(usize, f64)>);
 impl Port {
     fn normalize(&mut self) {
@@ -140,6 +143,7 @@ impl Port {
     }
 }
 
+#[derive(Clone)]
 pub struct Volume {
     pub index: usize,
     pub steps: usize,

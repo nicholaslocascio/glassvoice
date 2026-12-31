@@ -88,6 +88,15 @@ pub struct Folds {
     pub(crate) organic: f64,
     pub(crate) organic_seed: u32,
     pub(crate) organic_jitter: f64,
+    pub(crate) organic_slow: f64,
+    pub(crate) zipper: f64,
+    pub(crate) agility: f64,
+    pub(crate) abduct_drive: f64,
+    pub(crate) squeeze_film: f64,
+    pub(crate) thixotropy: f64,
+    pub(crate) natural: f64,
+    pub(crate) strip_turb: [f64; STRIPS],
+    pub(crate) effort_dp: f64,
     pub contact_n: f64,
     /// Signed, lateral air force on one fold at the most recent substep.
     /// Positive opens the slit. Excludes tissue and collision forces.
@@ -131,6 +140,15 @@ impl Default for Folds {
             organic: 0.,
             organic_seed: 0x9e37_79b9,
             organic_jitter: 0.,
+            organic_slow: 0.,
+            zipper: 0.,
+            agility: 0.,
+            abduct_drive: 0.,
+            squeeze_film: 0.,
+            thixotropy: 0.,
+            natural: 0.,
+            strip_turb: [0.; STRIPS],
+            effort_dp: 0.,
             contact_n: 0.,
             air_n: 0.,
             fluid_work_j: 0.,
@@ -195,8 +213,22 @@ impl Folds {
             &mut p.rear_mm,
             &mut p.thickness_mm,
         ];
+        let nv_ag = self.natural.clamp(0., 1.);
         for (i, x) in pos.into_iter().enumerate() {
-            let w = [86., 107., 92., 80.][i];
+            // v92/v93: Perlman-Alipour (1988) / Xu-Sun (2002) physiological muscle-speed separation:
+            // VoicingAgility accelerates the fast-twitch glottal valves (gap_mm, rear_mm -> 4 ms
+            // crisp onset/offset), while CT (length_mm -> w~115 rad/s, 17ms lag-free tracking)
+            // & TA (thickness_mm -> w~111 rad/s) filter 10ms chatter without lagging fast prosody!
+            let base_w = if nv_ag > 0. {
+                let leg = [86., 107., 92., 80.][i] * (1. + 1.3 * self.agility.clamp(0., 2.));
+                let nat_base = [96., 107., 92., 84.][i];
+                let ag_share = [0.15, 1., 1., 0.25][i];
+                let nat = nat_base * (1. + 1.3 * ag_share * self.agility.clamp(0., 2.));
+                (1. - nv_ag) * leg + nv_ag * nat
+            } else {
+                [86., 107., 92., 80.][i] * (1. + 1.3 * self.agility.clamp(0., 2.))
+            };
+            let w = base_w;
             let v = &mut self.support_speed[i];
             *v += dt * (w * w * (targets[i] - *x) - 2. * w * *v);
             *x += dt * *v;
@@ -252,13 +284,69 @@ impl Folds {
     }
 
     #[inline]
+    pub(super) fn effective_gap_rear(&self) -> (f64, f64) {
+        if self.natural > 0. {
+            // v71/v72: Titze (1994) / Fant (1995) effort-gated modal vocal-process
+            // medial compression: zero PTP overhead on soft onsets (effort_dp < 260 Pa)
+            // and abducted whisper, smoothly engaging firm modal closure (-0.28 mm +
+            // posterior seal) above 540 Pa for crisp modal H1-H2 warmth!
+            let nv = self.natural.clamp(0., 1.5).min(1.0);
+            let adduct_g = 1. - chimera::math::smoothstep(0.25, 0.80, self.posture.gap_mm);
+            let adduct_r = 1. - chimera::math::smoothstep(1.10, 2.30, self.posture.rear_mm);
+            // v97/v98: Titze (1988) realistic prephonatory effort onset (2.1-5.0 cmH2O) so soft
+            // female vocal onsets (3.0-4.4 cmH2O) reach light modal contact without stalling.
+            let effort_w = chimera::math::smoothstep(210., 490., self.effort_dp);
+            let adduct_w = adduct_g * adduct_r * effort_w * nv;
+            // v77/v80/v89/v90: Södersten & Lindestad (1990) / Lucero (1998) anatomical modal closure:
+            // 1. Only close positive resting gaps toward light modal contact (close_need -> 0 once
+            //    already touching at gap <= -stop) so high LCA/IA never double-clamps to -0.88 mm!
+            // 2. Smooth cartilaginous arytenoid stop scaled by anatomical fold depth
+            //    (female: -0.18 / -0.36 mm -> unlocks all soft/onset stalls with -1.0 dB gain;
+            //     male:   -0.32 / -0.64 mm -> preserves firm chest-voice closed phase H1-H2=0 dB
+            //     while still preventing -0.88 mm hyper-adduction lockup!).
+            let male_w = chimera::math::smoothstep(0.75, 0.92, self.scale);
+            let rear_seal = 0.58 + 0.10 * male_w;
+            let stop = 0.18 + 0.14 * male_w;
+            let close_need = chimera::math::smoothstep(-stop, 0.25, self.posture.gap_mm);
+            let raw_gap = self.posture.gap_mm - 0.28 * adduct_w * close_need;
+            let gap_eff = if raw_gap < -stop {
+                let excess = -stop - raw_gap;
+                let sat = -stop - stop * chimera::math::tanh(excess / stop);
+                (1. - nv) * raw_gap + nv * sat
+            } else {
+                raw_gap
+            };
+            (
+                gap_eff,
+                self.posture.rear_mm * (1. - rear_seal * adduct_w),
+            )
+        } else {
+            (self.posture.gap_mm, self.posture.rear_mm)
+        }
+    }
+
+    #[inline]
     fn resting_width(&self, i: usize) -> f64 {
         // Anchored anterior commissure. The vocal process at the posterior
         // end retains a fraction of the cartilaginous gap.
         let s = (i as f64 + 0.5) / STRIPS as f64;
         let rear = (2. * s - 1.).max(0.);
         let bow = 4. * s * (1. - s);
-        (self.posture.gap_mm * bow + self.posture.rear_mm * 0.5 * rear * rear) * 0.001
+        let (gap_eff, rear_eff) = self.effective_gap_rear();
+        let mut w_mm = gap_eff * bow + rear_eff * 0.5 * rear * rear;
+        if self.zipper > 0. {
+            // v50/v52/v62: Zero-mean anatomical anterior-to-posterior glottal zippering taper
+            // (Titze 1994 / Birkholz 2011): anterior commissure closes first, posterior vocal process
+            // closes last without increasing net glottal gap or raising PTP on soft/sad speech.
+            w_mm = (w_mm + (s - 0.50) * 0.28 * self.zipper * bow).max(0.);
+        } else if self.natural > 0. {
+            // v101: Hirano (1974) / Titze (1994) zero-mean anterior-to-posterior closure stagger
+            // WITHOUT .max(0.) clamping so adducted contact (gap_eff < 0) stays firm while closure
+            // zippers smoothly from anterior macula flava toward posterior vocal processes.
+            let nv_z = self.natural.clamp(0., 1.0);
+            w_mm += (s - 0.50) * 0.11 * nv_z * bow;
+        }
+        w_mm * 0.001
     }
 
     /// Signed rest gaps in meters. Keep the mid-height gap fixed and
@@ -442,14 +530,14 @@ impl Folds {
 
     #[inline]
     fn port(&mut self, length: f64, aperture: f64, cubic: f64) -> f64 {
-        let p = self.posture;
         let surface = self.scale * self.scale;
         // At the local throat of each strip a laminar slit of width w and
         // gap h has conductance w h³ / (12 μ thickness). Add conductances
         // in parallel, including the short posterior channel. Preserve the
         // total area for the inertance and jet losses. The one equivalent
         // width W obeys W² / A³ = 1 / Σ(w h³).
-        let rear = p.rear_mm.max(0.) * 0.001;
+        let (_, rear_eff) = self.effective_gap_rear();
+        let rear = rear_eff.max(0.) * 0.001;
         let opening = aperture / STRIPS as f64 + 0.085 * rear;
         let third = cubic / STRIPS as f64 + 0.085 * rear * rear * rear;
         self.area_cm2 = surface * 1.0e4 * length * opening;

@@ -18,6 +18,21 @@ pub(super) struct Coupling {
     pub(super) pf_vec: Vector,
     pub(super) pf_drive: Vector,
     pub(super) pf_gain: f64,
+    pub(super) vm_vec: Vector,
+    pub(super) vm_drive: Vector,
+    pub(super) vm_gain: f64,
+    pub(super) val_vec: Vector,
+    pub(super) val_drive: Vector,
+    pub(super) val_gain: f64,
+    pub(super) sub_vec: Vector,
+    pub(super) sub_drive: Vector,
+    pub(super) sub_gain: f64,
+    pub(super) bc_vec: Vector,
+    pub(super) bc_drive: Vector,
+    pub(super) bc_gain: f64,
+    pub(super) sg_vec: Vector,
+    pub(super) sg_drive: Vector,
+    pub(super) sg_gain: f64,
     pub(super) compliance: f64,
     pub(super) mobility: f64,
     pub(super) admittance: f64,
@@ -39,6 +54,16 @@ impl Coupling {
             &mut self.mean_mode,
             &mut self.pf_vec,
             &mut self.pf_drive,
+            &mut self.vm_vec,
+            &mut self.vm_drive,
+            &mut self.val_vec,
+            &mut self.val_drive,
+            &mut self.sub_vec,
+            &mut self.sub_drive,
+            &mut self.bc_vec,
+            &mut self.bc_drive,
+            &mut self.sg_vec,
+            &mut self.sg_drive,
         ] {
             *x = mul(r, x);
         }
@@ -74,12 +99,27 @@ impl Coupling {
             (&mut self.mean_mode, &other.mean_mode),
             (&mut self.pf_vec, &other.pf_vec),
             (&mut self.pf_drive, &other.pf_drive),
+            (&mut self.vm_vec, &other.vm_vec),
+            (&mut self.vm_drive, &other.vm_drive),
+            (&mut self.val_vec, &other.val_vec),
+            (&mut self.val_drive, &other.val_drive),
+            (&mut self.sub_vec, &other.sub_vec),
+            (&mut self.sub_drive, &other.sub_drive),
+            (&mut self.bc_vec, &other.bc_vec),
+            (&mut self.bc_drive, &other.bc_drive),
+            (&mut self.sg_vec, &other.sg_vec),
+            (&mut self.sg_drive, &other.sg_drive),
         ] {
             for i in 0..N {
                 x[i] = f(x[i], y[i]);
             }
         }
         self.pf_gain = f(self.pf_gain, other.pf_gain);
+        self.vm_gain = f(self.vm_gain, other.vm_gain);
+        self.val_gain = f(self.val_gain, other.val_gain);
+        self.sub_gain = f(self.sub_gain, other.sub_gain);
+        self.bc_gain = f(self.bc_gain, other.bc_gain);
+        self.sg_gain = f(self.sg_gain, other.sg_gain);
         self.compliance = f(self.compliance, other.compliance);
         self.mobility = f(self.mobility, other.mobility);
         self.admittance = f(self.admittance, other.admittance);
@@ -88,7 +128,7 @@ impl Coupling {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Ramp {
     from: Coupling,
     change: Coupling,

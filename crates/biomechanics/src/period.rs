@@ -10,6 +10,7 @@ const FIRST: usize = 8;
 const LAST: usize = 240;
 const HOP: usize = 192;
 
+#[derive(Clone)]
 pub(crate) struct Period {
     history: [f64; N],
     index: usize,

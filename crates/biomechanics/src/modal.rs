@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 const N: usize = 32;
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Modes {
     pub k2: [f64; N],
     pub inlet: [f64; N],
@@ -19,6 +19,7 @@ pub(crate) fn models() -> &'static [Modes] {
     DATA.get_or_init(|| serde_json::from_str(include_str!("../data/modes.json")).unwrap())
 }
 
+#[derive(Clone)]
 pub struct Field {
     p: [f64; N], // Pa
     u: [f64; N], // conjugate staggered velocity times characteristic impedance

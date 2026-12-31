@@ -91,7 +91,7 @@ pub const fn dorsal(i: usize, k: usize) -> usize {
 }
 const ZERO: V = V(0., 0., 0.);
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Anatomy {
     grid: Vec<[f64; 3]>,
     pub origins: [[f64; 2]; 4],

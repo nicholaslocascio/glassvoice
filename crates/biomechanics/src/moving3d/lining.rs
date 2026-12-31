@@ -30,6 +30,7 @@ fn product(x: &Flows, y: &Flows) -> f64 {
     x.iter().zip(y).map(|(u, v)| u * v).sum()
 }
 
+#[derive(Clone)]
 pub(super) struct Surface {
     sense: Weights,
     flow: Flows,

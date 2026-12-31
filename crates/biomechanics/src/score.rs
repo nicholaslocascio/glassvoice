@@ -160,7 +160,7 @@ fn motion(g: &Gesture, body: BodyMix, beat: bool) -> Motion {
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Blend {
     sum: f64,
     weight: f64,
@@ -188,7 +188,7 @@ pub(crate) struct Limit {
     area: f64,
     weight: f64,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Guide {
     limit: [Limit; SECTIONS],
 }
@@ -224,6 +224,7 @@ struct Action {
     motion: Motion,
 }
 
+#[derive(Clone)]
 pub(crate) struct Performance {
     base: Controls,
     events: Vec<Action>,

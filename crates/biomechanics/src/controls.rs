@@ -162,7 +162,7 @@ controls! {
     TractDamping:"Tract acoustic damping","%",0.,200.,0.,"Kirchhoff viscous-thermal boundary-layer and soft mucosal damping plus baffled-piston lip diffraction in Moving 3D (0% = legacy low damping).";
     FoldDamping:"Fold cover damping","%",0.,200.,0.,"Viscoelastic mucosal damping and softer cover collision in the three-cover vocal folds (0% = legacy under-damped inferior cover).";
     JetClarity:"Consonant jet clarity","%",0.,200.,0.,"Physically grounded high-pass and 2.5-6 kHz eddy bandwidth for oral stop-burst and fricative turbulence (0% = legacy 160-2900 Hz channel jet).";
-    ReturnPhase:"Glottal return phase","us",0.,350.,0.,"Fant LF mucosal-cover closure return-phase time constant T_a in microseconds (0 = instantaneous legacy shutoff; 45-120 us = natural human modal voice with pressure-coupled softness).";
+    ReturnPhase:"Glottal return phase","us",0.,500.,0.,"Fant LF mucosal-cover closure return-phase time constant T_a in microseconds (0 = instantaneous legacy shutoff; 45-320 us = natural human modal/conversational voice with pressure-coupled softness).";
     GlottalChink:"Posterior glottal chink","%",0.,100.,0.,"Cartilaginous posterior glottal chink bypass opening (0% = legacy sealed closure, 15-45% = natural breathy female/conversational aspiration, 60-100% = whisper bypass).";
     FalseFolds:"Ventricular folds","%",0.,100.,0.,"Coupled supraglottal ventricular (false) vocal fold oscillator for Kargyraa throat singing (F0/2 subharmonic), gritty rock distortion, death metal growl, and vocal fry (0% = bit-exact off).";
     PlosiveBurst:"Plosive release burst","%",0.,200.,0.,"Velocity-triggered pressure-release stop burst transient and labiodental anterior jet radiation when a tight oral seal snaps open (0% = bit-exact off).";
@@ -211,6 +211,30 @@ controls! {
     ChestLarynx:"Titze chest TA larynx","%",0.,200.,0.,"Titze & Hunter (2007) physiological TA isometric force capacity and vocalis medial-inferior convergence restoring clean closed-phase chest phonation and rich F1/F2 resonance (0% = bit-exact v48).";
     GlottalTexture:"Glottal open-phase air","%",0.,200.,0.,"Klatt & Klatt (1990) F0-synchronous 1.45-5.2 kHz glottal-open-phase turbulent shear layer injected into the 3D epilarynx PDE to replace sterile metallic harmonics with organic human vocal air (0% = bit-exact v48).";
     OrganicFolds:"Organic fold micro-jitter","%",0.,200.,0.,"Physiological bilateral vocal-fold micro-asymmetry, cycle-to-cycle mucosal tension jitter, and low-pressure phrase-final cover slackening for natural human vocal fry/creak (0% = bit-exact v48).";
+    GlottalAir:"Broadband glottal air","%",0.,200.,0.,"Cranen-Schroeter (1995) / Klatt (1990) F0-synchronous broadband (350 Hz-5.2 kHz) glottal-open-phase turbulent jet aspiration injected directly into the 3D epilarynx PDE independent of JetGlottis to match real human inter-harmonic air and vocal warmth (0% = bit-exact v49).";
+    GlottalXover:"Glottal HNM crossover","%",0.,150.,0.,"Physical maximum-voiced-frequency (F_mv ~ 1.5-2.1 kHz) glottal-exit crossover replacing periodic >F_mv vocal-fold buzz with exact energy-matched F0-synchronous turbulent glottal jet flow inside the 3D vocal-tract PDE (0% = bit-exact v49).";
+    MucosaBand:"Band-limited F2-F4 mucosa","%",0.,200.,0.,"Hawks-Miller (1995) band-limited 1.1-4.8 kHz soft pharyngeal/oral mucosal formant damping (eliminating narrow 10-35 Hz metallic F2-F4 poles while rolling off above 5.2 kHz to keep 5.5-14 kHz /s,f,t/ consonant air razor-crisp; 0% = bit-exact v49).";
+    FoldZipper:"Anterior-posterior zipper","%",0.,200.,0.,"Titze (1994) / Birkholz (2011) anatomical anterior-to-posterior vocal-fold resting taper across the 5 longitudinal strips for sequential mucosal zippering closure instead of simultaneous guillotine buzz (0% = bit-exact v49).";
+    BreathFlow:"Aerodynamic breath flow","%",0.,200.,0.,"Klatt-Hanson (1990/1997) & Erath-Plesniak (2006) dynamic vocal breathiness & phrase flow: pressure-coupled onset/offset posterior chink relaxation, warm 320-3400 Hz F0-synchronous + closing-vortex glottal air injected into the 3D epilarynx PDE, and smooth respiratory phrase-tail taper (0% = bit-exact v50).";
+    VoicingAgility:"Laryngeal voicing agility","%",0.,200.,0.,"Eliminates redundant vocal-fold support double-lag above larynx.rs cartilage dynamics and adds physiological abducted-fold damping during PCA abduction so voicing cuts cleanly in 15-25 ms across /p,t,k,f,s/ and phrase ends (0% = bit-exact v51).";
+    SqueezeFilm:"Mucosal squeeze-film","%",0.,200.,0.,"Bhattacharya-Siegmund (2014) / Titze (1994) Reinke's-space viscous mucus squeeze-film collision hysteresis damping elastic cover rebound and spurious closed-phase cover-draw impulse for a quiet, human closed glottal phase (0% = bit-exact v51).";
+    OpenGlottisDamp:"Open-phase glottal loss","%",0.,200.,0.,"Fant (1979) / Plumpe-Quatieri-Reynolds (1999) intra-cycle open-phase vocal-tract acoustic truncation into the subglottal trachea (widens B1-B3 dynamically during glottal opening and posterior chink without dulling closed-phase formants or consonants; 0% = bit-exact v52).";
+    FemaleTract:"Female pharynx-oral ratio","%",0.,150.,0.,"Fant (1966) / Story (2005) non-uniform female vocal-tract allometry (smoothly gated on small FoldSize < 13.8 mm): narrower/shorter pharynx vs fuller anterior oral cavity and calibrated proximity bass to match real female 0.9-2.5 kHz brilliance without 140-260 Hz boom (0% = bit-exact v52).";
+    ConsonantBody:"Consonant air body","%",0.,150.,0.,"Stevens (1998) / Shadle (1990) place-accurate oral fricative/aspiration turbulence bandwidth preserving warm 280-1500 Hz air body on /h,f,th,p,k,sh/ and taming excess >6.5 kHz screech while keeping alveolar sibilants /s,z/ razor-crisp (0% = bit-exact v52).";
+    LarynxCavities:"Ventricle & valleculae","%",0.,150.,0.,"Takemoto (2006) & Dang-Honda (1997) passive 3D laryngeal ventricle of Morgagni (station 1) and epiglottic valleculae (station 7) side-branches plus MRI-calibrated 3.6-4.6 kHz piriform fossae for warm F3/F4 singer's cluster without dulling F2 (0% = bit-exact v53).";
+    SublingualCavity:"Sublingual cavity","%",0.,150.,0.,"Espy-Wilson (2000) / Zhou (2008) dynamic passive 3D sublingual cavity under the raised tongue blade (station 25, coupled automatically to TipY elevation) giving American /r,l,sh/ authentic low-F3 and sublingual zero richness (0% = bit-exact v53).";
+    SinusMask:"Sphenoid & transvelar mask","%",0.,150.,0.,"Dang-Honda (1996) & Suzuki (1990) sphenoid + frontal sinuses (720 Hz & 1.15 kHz) plus AC-only passive soft-palate membrane coupling (zero DC airflow leak) linking the 3D oral tract to the 32-section MRI nasal passages and paranasal sinuses for authentic facial mask resonance (0% = bit-exact v53).";
+    TorsoBounce:"Chest-shoulder bounce","%",0.,150.,0.,"Chu-Warnock (2002) & Halkosaari (2005) physical ~0.95 ms (33 cm path, <1.6 kHz skin/clothing-damped) acoustic reflection off the speaker's own sternum and shoulders during mouth radiation (0% = bit-exact v54).";
+    LocalStretch:"Non-uniform 3D stretch","%",0.,150.,0.,"Anatomically localized 3D Piola axial metric: lip protrusion lengthens only the anterior lip horn (stations 25-31), larynx descent stretches only the pharynx (stations 0-13), hard palate stays rigid, and FemaleTract applies true Fant/Story pharynx-to-oral length allometry (0% = bit-exact v55).";
+    EffortDynamics:"Fant R_d effort voice","%",0.,150.,0.,"Fant (1995) / Hanson (1997) aerodynamic R_d voice-quality trajectory: stressed high-pressure nuclei stay crisp while low-pressure unstressed syllables, onsets, and phrase endings naturally glide to softer closure T_a and lower F_mv breathiness (0% = bit-exact v55).";
+    BuccalCavity:"Bilateral buccal cheeks","%",0.,150.,0.,"Dang-Honda (1996) & Birkholz (2014) passive bilateral buccal/cheek vestibule cavities flanking the molar/premolar oral corridor (station 24, ~2.5-2.9 kHz wet-mucosa antiresonance) absorbing hard-wall F3 metallic glare without dulling F2 or consonants (0% = bit-exact v56).";
+    FemaleBreath:"Female posterior chink","%",0.,150.,0.,"Sodersten-Lindestad (1990) & Hanson (1997) small-larynx posterior cartilaginous glottal chink and F0-synchronous silky aspiration sheen (smoothly gated on FoldSize < 13.8 mm, zero effect on males) matching real human female HNR and H1 balance (0% = bit-exact v56).";
+    MucosaThixotropy:"Thixotropic mucosa & PTP","%",0.,150.,0.,"Chan-Titze (1999) shear-thinning Reinke's-space viscoelasticity and Bhattacharya-Siegmund (2014) C1 Hertzian mucosal contact cushion: raises low-effort Phonation Threshold Pressure and kills light-contact high-frequency buzz on soft syllables while keeping loud vowels full and crisp (0% = bit-exact v57).";
+    SubglottalCoupling:"Subglottal & torso-neck","%",0.,150.,0.,"Lulich (2010) / Chi-Sondhi (2007) open-glottis subglottal tracheal Sg2/Sg3 acoustic shunt at the 3D glottal inlet plus Chu-Warnock (2002) head-neck-torso continuous baffle relief restoring 300-600 Hz lower-F1 vocal warmth (0% = bit-exact v57).";
+    TractAreaAllom:"Female 3D area allometry","%",0.,150.,0.,"Exact 3D Piola cross-sectional area, volume, lip-aperture, and epilarynx impedance allometry for smaller larynges (FoldSize < 13.8 mm, calibrated to Subject 2 vs Subject 1 MRI 41 vs 67 mL): raises female tract impedance Z_0 and transverse cutoff while preserving axial F1-F4 alignment (0% = bit-exact v58).";
+    CavityAllom:"L^3 cavity & length allom","%",0.,150.,0.,"Dang-Honda (1997) & Fitch-Giedd (1999) true geometric similitude for smaller larynges (FoldSize < 13.8 mm): scales all 3D side-branch volumes (piriform, ventricle, valleculae, sublingual, buccal) by L^3 (~0.45x) and frequencies by 1/L (~1.33x), refines female vocal-tract length (-5.5% to ~150 mm), and opens modal ventricular folds (0% = bit-exact v59).";
+    AnatRefine:"Continuous allom & retroflex","%",0.,150.,0.,"v61 anatomical refinement: (1) continuous L^3/L^-1 cavity similitude referenced to Subject 1 baritone (15.4 mm) so tenor/female piriforms never over-scoop; (2) Espy-Wilson retroflex TipX+TipY sublingual gating so /s,t,d,n,i/ stay clean while /r,sh/ keep low-F3; (3) allometric soft-palate membrane frequency (~290 Hz male -> ~385 Hz female) giving females full SinusMask warmth without H1 boom (0% = bit-exact v60).";
+    NaturalVoice:"First-principles vocal realism","%",0.,150.,0.,"v63 first-principles physics: (1) zero-DC AC-only vena-contracta shimmer eliminating sub-F0 airflow rumble; (2) Chu-Warnock head+torso 235 Hz acoustic baffle removing the artificial 520 Hz floating-sphere F1 cut; (3) Khosla per-strip intraglottal vortex micro-turbulence on the 4 vocal-fold strips for organic ~30 dB low-band HNR without static high-band hiss (0% = bit-exact v62).";
 }
 pub const N: usize = SPECS.len();
 
@@ -255,8 +279,13 @@ impl Controls {
         let slow_a = 1. - exp(-(dt * speed * speed) / 0.036);
         // Laryngeal voicing/VOT & turbulence gates scale gently with sqrt(ArticSpeed)
         // so voiced/voiceless stop & fricative contrasts stay crisp without fold instability.
-        let fast_l = 1. - exp(-(dt * l_speed) / 0.018);
-        let slow_l = 1. - exp(-(dt * speed) / 0.036);
+        // v62: Strictly gate VoicingAgility off during abducted whisper (GlottalChink >= 35% or PCA >= 65%)
+        // so whispered airflow stays smooth and unbroken.
+        let wh_gate = chimera::math::smoothstep(0.30, 0.55, target.fraction(Key::GlottalChink))
+            .max(chimera::math::smoothstep(0.60, 0.78, target.fraction(Key::PCA)));
+        let ag = target.fraction(Key::VoicingAgility).clamp(0., 2.) * (1. - wh_gate);
+        let fast_l = 1. - exp(-(dt * l_speed * (1. + 0.65 * ag)) / 0.018);
+        let slow_l = 1. - exp(-(dt * speed * (1. + 1.25 * ag)) / 0.036);
         let lo_a = Key::TongueX as usize;
         let hi_a = Key::AlarLift as usize;
         let lo_m = Key::TractMode1 as usize;
@@ -277,7 +306,7 @@ impl Controls {
                 || i == Key::PlosiveBurst as usize;
             let (fast, slow) = if artic {
                 (fast_a, slow_a)
-            } else if voicing_or_jet && speed > 1. {
+            } else if voicing_or_jet && (speed > 1. || ag > 0.) {
                 (fast_l, slow_l)
             } else {
                 (fast0, slow0)

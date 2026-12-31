@@ -13,7 +13,7 @@ mod contour;
 pub const SECTIONS: usize = 32;
 pub const PER_SPEAKER: usize = 22;
 pub const N_SCAN: usize = PER_SPEAKER * 2;
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 pub struct ScanData {
     pub subject: u8,
     pub index: u8,
@@ -111,6 +111,7 @@ impl Mouth {
 /// minimum-jerk displacement, with zero velocity and acceleration at both
 /// ends. Sudden changes in area or dV/dt become spurious acoustic sources.
 /// The resulting weights also register the face with the moving tract.
+#[derive(Clone)]
 pub struct Transition {
     pub weights: [f64; N_SCAN],
     to: usize,
@@ -195,6 +196,17 @@ pub struct Shape {
     pub jet_clarity: f64,
     /// Plosive release transient & labiodental obstacle gain (0..2, default 0 = bit-exact off).
     pub plosive_burst: f64,
+    /// Non-uniform female pharynx-to-oral allometry (0..1.5, default 0 = bit-exact off).
+    pub female_allom: f64,
+    /// Place-accurate consonant oral jet body (0..1.5, default 0 = bit-exact off).
+    pub consonant_body: f64,
+    /// v67 first-principles Shadle-Stevens sibilant & consonant aeroacoustics (0 = bit-exact off).
+    pub natural_voice: f64,
+    /// Anatomically localized 3D Piola axial stretch (0..1.5, default 0 = bit-exact off).
+    pub local_stretch: f64,
+    /// Instantaneous lip protrusion (mm) and larynx lift (mm) for localized 3D Piola metric.
+    pub protrude_mm: f64,
+    pub larynx_lift_mm: f64,
     /// Fractional compression of the terminal nasal airways, right and left.
     /// Saved on the shape so a frozen resonance probe sees the same outlet.
     pub pinch: [f64; 2],
@@ -233,6 +245,12 @@ impl Shape {
             artic_speed: 1.,
             jet_clarity: 0.,
             plosive_burst: 0.,
+            female_allom: 0.,
+            consonant_body: 0.,
+            natural_voice: 0.,
+            local_stretch: 0.,
+            protrude_mm: 0.,
+            larynx_lift_mm: 0.,
             pinch: [0.; 2],
             center: data.center.map(|[x, y, z]| V(x, y, z)),
             normal: [V(0., 1., 0.); SECTIONS],
@@ -363,6 +381,8 @@ impl Shape {
     ) {
         let [jaw, lip, round, protrude, _, lift, narrow] = mouth.x;
         let reach = self.muscle_reach;
+        self.protrude_mm = (1. + 0.8 * reach) * protrude;
+        self.larynx_lift_mm = (1. + 0.4 * reach) * lift;
         let modes_active = self.tract_modes.iter().any(|&m| m != 0.);
         let len = (self.rest_length + (1. + 0.8 * reach) * protrude - (1. + 0.4 * reach) * lift)
             * self.tract_scale;
@@ -450,6 +470,15 @@ impl Shape {
             }
             if modes_active {
                 next = contour::mode_area(self.subject, j, next, &self.tract_modes);
+            }
+            if self.female_allom > 0. {
+                // v53: Fant (1966) / Story (2005) non-uniform female pharynx-to-oral allometry:
+                // slightly narrower lower pharynx (stations 2-14) vs fuller anterior oral cavity
+                // (stations 16-28), lifting female F2/F3 oral brilliance in 0.9-2.5 kHz.
+                let fa = self.female_allom.clamp(0., 1.5);
+                let phar_w = smoothstep(1., 5., s) * (1. - smoothstep(11., 15., s));
+                let oral_w = smoothstep(14., 18., s) * (1. - smoothstep(26., 30., s));
+                next = (next * (1. - 0.16 * fa * phar_w + 0.15 * fa * oral_w)).max(0.);
             }
             if let Some(c) = &self.contour {
                 next = c.area(self.subject, j, next);

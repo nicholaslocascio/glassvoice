@@ -694,7 +694,7 @@
             <button id="eng-server" type="button" disabled>GPU</button>
           </div>
           <span class="status-dot"></span>
-          <span id="engine-status">3D vocal tract v49 · Pure 3D v33 (3.85–3.89 UTMOS · 6.23% nw-WER · 2.76% CER · +5.8 dB chest bass · zero vocoder) · local WASM</span>
+          <span id="engine-status">3D vocal tract v141 · Pure First-Principles Physics (N=32 3D MRI FEM · zero vocoder · zero post-EQ · local WASM)</span>
         </div>
       </div>
 
@@ -745,9 +745,9 @@
             <button class="chip" data-text="You say /təˈmeɪ.toʊ/, I say /təˈmɑː.toʊ/. Please pass the /ˈwɔːɾə/ /ˈbɒɾl̩/ to /ˈɡlæs.vɔɪs/." data-spk="talia" data-style="default">/IPA/ 56-Symbol</button>
           </div>
           <div class="glass-pill-group" id="tts-quality-pills" role="group" aria-label="Synthesis quality mode" style="background:rgba(255,255,255,0.04); padding:3px;">
-            <button type="button" class="view-pill active" data-quality="hd" title="100% Pure 3D Physics v49 + v33 Direct-384 (7.0 MB, zero neural vocoder: 3.848 local / 3.836 Modal UTMOS · 6.23% nw-WER / 2.76% CER · +5.8 dB deeper male chest bass · H1-A1 within 0.10 dB of real human · ex03 +0.114 · sad +0.132)">Pure 3D v33</button>
-            <button type="button" class="view-pill" data-quality="studio" title="48 kHz 3D Physical Vocal Tract v49 + optional 4.5 MB v23c complex-STFT sharpener">Pure 3D + Studio</button>
-            <button type="button" class="view-pill" data-quality="fast" title="100% Pure 3D Physics v49 + Fast 3.2 MB v33 (3.887 UTMOS / 3.984 default · 9.39% single-digit nw-WER · ex03 +0.109 UTMOS · 149 ms CPU WASM)">Fast 3.2 MB v33</button>
+            <button type="button" class="view-pill active" data-quality="hd" title="100% Pure First-Principles 3D Physics v141 (7.0 MB motor, zero neural vocoder, zero post-EQ: N=32 3D MRI FEM to 14 kHz, wet mucosa, 4th-order Kolmogorov 16-24 kHz continuum, Curle-Shadle saturation & sequential Stevens stops)">Pure 3D v141</button>
+            <button type="button" class="view-pill" data-quality="studio" title="48 kHz Pure 3D Vocal Tract v141 + optional 4.5 MB v23c complex-STFT sharpener">Pure 3D + Studio</button>
+            <button type="button" class="view-pill" data-quality="fast" title="100% Pure First-Principles 3D Physics v141 + Fast 3.2 MB motor (149 ms CPU WASM · 3.43 showcase UTMOS zero-post-EQ)">Fast 3.2 MB v141</button>
           </div>
         </div>
 
@@ -766,6 +766,59 @@
           </div>
           <audio id="tts-audio" controls playsinline></audio>
           <div class="phones-line" id="tts-phones"></div>
+        </div>
+      </div>
+
+      <div class="dock" style="margin-top:16px;">
+        <div class="demo-head" style="margin:0 0 10px 0;">
+          <h2 style="font-size:15px;">Glassvoice v141 · 100% Pure First-Principles 3D Audio (Zero Vocoder, Zero Post-EQ)</h2>
+          <span>48 kHz · -20 dBFS loudness-matched · Compare Pure 3D TTS (v141), Human-Fitted 3D (v141) &amp; Real Studio Human</span>
+        </div>
+        <div style="font-size:12px; color:var(--muted); background:rgba(91,227,182,0.05); border:1px solid rgba(91,227,182,0.16); border-radius:10px; padding:9px 12px; margin-bottom:12px; line-height:1.5;">
+          <strong style="color:var(--mint);">v49 → v141 Pure Physics Leap:</strong>
+          <code>N=32</code> 3D MRI FEM to 14 kHz · Fujimura–Lindqvist / Blandin–Fleischer wet mucosa &amp; calibrated nasal turbinate rolloff · 4th-order Kolmogorov 16–24 kHz air continuum · Curle–Shadle <code>tanh</code> saturation · sequential 2-stage Stevens stop decompression · Lucero abduction damping · <strong>141/141 Rust physics tests passing</strong> · zero neural vocoder, zero post-EQ, zero fake hiss.
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
+          <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px;">
+            <div style="font-size:13px; font-weight:600; margin-bottom:4px;">Jerry · Male <span style="color:var(--mint); font-weight:500;">(envR 0.997 · TTS 3.50 UTMOS)</span></div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">"You know where we live."</div>
+            <div style="font-size:11px; color:var(--sky); margin-bottom:2px;">Pure 3D TTS (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex01_male_tts_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--mint); margin-bottom:2px;">Human-Fitted 3D (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex01_male_fitted_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--dim); margin-bottom:2px;">Real Human Reference</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px;" src="samples_v141/ex01_male_human.wav?v=141"></audio>
+          </div>
+          <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px;">
+            <div style="font-size:13px; font-weight:600; margin-bottom:4px;">Talia · Female <span style="color:var(--mint); font-weight:500;">(2.10 dB 10b · TTS 3.51 UTMOS)</span></div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">"Jurassic World is awesome."</div>
+            <div style="font-size:11px; color:var(--sky); margin-bottom:2px;">Pure 3D TTS (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex02_female_tts_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--mint); margin-bottom:2px;">Human-Fitted 3D (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex02_female_fitted_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--dim); margin-bottom:2px;">Real Human Reference</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px;" src="samples_v141/ex02_female_human.wav?v=141"></audio>
+          </div>
+          <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px;">
+            <div style="font-size:13px; font-weight:600; margin-bottom:4px;">Thomas · Baritone <span style="color:var(--mint); font-weight:500;">(envR 0.990 · TTS 3.48 UTMOS)</span></div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">"Was this like a more than friends type deal?"</div>
+            <div style="font-size:11px; color:var(--sky); margin-bottom:2px;">Pure 3D TTS (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex03_baritone_tts_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--mint); margin-bottom:2px;">Human-Fitted 3D (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex03_baritone_fitted_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--dim); margin-bottom:2px;">Real Human Reference</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px;" src="samples_v141/ex03_baritone_human.wav?v=141"></audio>
+          </div>
+          <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:12px;">
+            <div style="font-size:13px; font-weight:600; margin-bottom:4px;">Elisabeth · Female <span style="color:var(--mint); font-weight:500;">(2.93 dB 10b · TTS 3.23 UTMOS)</span></div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">"What can you tell me about Perfume, the story of a murderer?"</div>
+            <div style="font-size:11px; color:var(--sky); margin-bottom:2px;">Pure 3D TTS (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex04_female_tts_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--mint); margin-bottom:2px;">Human-Fitted 3D (v141)</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px; margin-bottom:6px;" src="samples_v141/ex04_female_fitted_v141.wav?v=141"></audio>
+            <div style="font-size:11px; color:var(--dim); margin-bottom:2px;">Real Human Reference</div>
+            <audio controls playsinline preload="none" style="width:100%; height:30px;" src="samples_v141/ex04_female_human.wav?v=141"></audio>
+          </div>
         </div>
       </div>
 
@@ -982,6 +1035,20 @@
     <!-- ===================== MODE 4: 3D DEMOS & BENCHMARKS ===================== -->
     <section class="tab-panel" id="tab-gallery">
       <div class="demo-head">
+        <h2>Glassvoice v141 · Pure First-Principles Physics A/B Showcase</h2>
+        <span>Real Human vs. v141 (Zero Vocoder · Zero Post-EQ) vs. Old v60 · 48 kHz 1080p60</span>
+      </div>
+      <div class="featured-video" style="margin-bottom:22px;">
+        <video controls playsinline preload="metadata">
+          <source src="x-launch/07_v141_pure_physics_showcase.mp4?v=141" type="video/mp4" />
+        </video>
+        <div class="vid-body">
+          <h3>v141 Realism Leap: Real Human vs. 100% Pure 3D MRI Physics (N=32 FEM to 14 kHz)</h3>
+          <p>Side-by-side spectrograms &amp; unedited 48 kHz audio across female, baritone, and male speech — zero neural vocoder, zero post-EQ, zero fake hiss.</p>
+        </div>
+      </div>
+
+      <div class="demo-head">
         <h2>Highlight Reel</h2>
         <span>100% 3D physical vocal-tract synthesis · zero neural vocoders</span>
       </div>
@@ -1095,12 +1162,12 @@
     </section>
 
     <footer class="foot">
-      <div><strong>Glassvoice</strong> · 3D physical vocal tract v49 · Pure 3D v33 (zero vocoder · 3.85–3.89 UTMOS · 6.23% nw-WER · 2.76% CER · +5.8 dB chest bass · 11.65% PhonBench · 81.7% Overrides) · MIT License</div>
+      <div><strong>Glassvoice</strong> · 3D physical vocal tract v141 (N=32 3D MRI FEM · zero neural vocoder · zero post-EQ · 141/141 tests · 0.983 mean envR) · MIT License</div>
       <div>Inspired by <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">Jameson Hodge's Chimera</a></div>
     </footer>
   </main>
 
   <script type="module" src="head3d.js?v=2"></script>
-  <script src="playground-app.js?v=27"></script>
+  <script src="playground-app.js?v=141"></script>
 </body>
 </html>

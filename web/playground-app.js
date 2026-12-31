@@ -99,7 +99,7 @@
 
   function getWorker() {
     if (!worker) {
-      worker = new Worker("playground-worker.js?v=29");
+      worker = new Worker("playground-worker.js?v=141");
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "status") {
@@ -378,7 +378,7 @@
         lastTtsPoseIdx = -1;
         $("tts-audio").src = url;
         $("tts-dl").href = url;
-        const qTag = res.quality === "studio" ? "Pure 3D v31 + Studio" : (res.quality === "hd" ? "Pure 3D v31 (7.0 MB)" : "Fast 3.2 MB v31");
+        const qTag = res.quality === "studio" ? "Pure 3D v141 + Studio" : (res.quality === "hd" ? "Pure 3D v141 (7.0 MB)" : "Fast 3.2 MB v141");
         $("tts-meta-txt").textContent =
           `${qTag} · ${res.durationS.toFixed(2)}s · NN ${res.nnMs} ms + 3D physics ${res.renderS}s · Fold ${res.preset[0]}mm`;
         $("tts-phones").textContent = `Phonemes (${res.phones.length}): ${res.phones.join(" ")}`;
@@ -438,11 +438,14 @@
     Scan: 0, TongueDrive: 0, JawDrive: 0, MouthDrive: 0, PalateDrive: 0,
     FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
     StripDetail: 100, ConstrictionLoss: 100, FoldLayers: 2, CoverFlow: 100,
-    FoldTaper: 4, BodyLoad: 48, AxialLoss: 22, ContactDamping: 68, JetWake: 100,
-    JetLoad: 5, JetMouth: 14, JetGlottis: 14, IncisorJet: 18, WallSound: 50,
-    WallLocality: 100, MotorUnits: 18, LarynxVariation: 1.4, SupportVariation: 1.8,
-    Asymmetry: 0, FoldBulk: 102, ArticSpeed: 155, TractDamping: 5, FoldDamping: 0,
-    JetClarity: 175, ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100, PlosiveBurst: 65,
+    FoldTaper: 4, BodyLoad: 48, AxialLoss: 22, ContactDamping: 55, JetWake: 100,
+    JetLoad: 4.5, JetMouth: 14, JetGlottis: 18, IncisorJet: 18, WallSound: 0,
+    WallLocality: 100, MotorUnits: 14, LarynxVariation: 0.9, SupportVariation: 1.1,
+    Asymmetry: 0, FoldBulk: 102, ArticSpeed: 155, TractDamping: 15, FoldDamping: 0,
+    JetClarity: 100, ReturnPhase: 36, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102,
+    NasalWidth: 100, PlosiveBurst: 100, NaturalVoice: 100, AnatRefine: 100, CavityAllom: 100,
+    ThermalLoss: 40, NasalDamp: 70, OpenSmooth: 100, MucosalRound: 100, BaffledRad: 180,
+    TissueContrast: 100, AirwayAllom: 100, SubglottalYield: 100, EffortDynamics: 65,
   };
 
   function computeInstrumentControls() {
@@ -612,8 +615,14 @@
     $("inst-cpu").textContent = "Loading 3D physics WASM…";
     try {
       if (!instWasm) {
-        const resp = await fetch("live-sim.wasm?v=46");
-        const inst = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
+        const resp = await fetch("live-sim.wasm.gz?v=141");
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading live-sim.wasm.gz`);
+        let bytes = new Uint8Array(await resp.arrayBuffer());
+        if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+          bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        }
+        const inst = await WebAssembly.instantiate(bytes, {});
         instWasm = inst.instance.exports;
         const ptr = instWasm.schema(), len = instWasm.schema_len();
         instSpecs = JSON.parse(new TextDecoder().decode(new Uint8Array(instWasm.memory.buffer, ptr, len)));

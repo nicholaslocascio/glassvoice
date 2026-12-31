@@ -136,7 +136,7 @@ impl Margins {
 // acceleration units returned by Airway this is d(F/(ρc))/dt. Use a
 // fraction of the jet momentum flux ρ U²/A. The broadband fluctuations
 // and their convective time scale are a stochastic closure, not CFD.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Edge {
     random: chimera::math::Rng,
     state: [f64; 2],
@@ -202,7 +202,7 @@ impl Edge {
 /// Radiation from the lip / incisor margin in Moving 3D. The last two
 /// stations share a radiating port. Use its signed flow after the outlet
 /// solve, never the unconstrained current in an interior velocity mode.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct OutletEdge {
     source: Edge,
     gain: f64,
@@ -218,9 +218,43 @@ impl OutletEdge {
         self.flow = 0.;
         self.ticks = 0;
         self.gain = gain;
+        let mut slot = shape.lip_slot;
+        let exit = shape.area[crate::tract::SECTIONS - 1];
+        if shape.natural_voice > 0. && slot.deflection < 2.4 {
+            // v97: Stevens (1998) / Jongman (2000) native 3D MRI labiodental /f,v/ anterior slit:
+            // MRI /f/ scans (Scan 12 male, Scan 34 female) already position the lower lip against
+            // the upper incisors with a flared exterior vermilion (a[31]/a[30] > 2.2), yet voxel
+            // averaging blurs the thin ~1 mm slit to ~48 mm² and leaves lip_slot.deflection == 0.
+            // Recognize this physical flared anterior constriction purely from 3D geometry so
+            // high-Reynolds /f,v/ airflow radiates its broad 2-10 kHz dipole (voiced /u,o/ stay
+            // silent via both low flare ratio and Re < RE_CRIT!).
+            let nv = shape.natural_voice.clamp(0., 1.0);
+            let a30_mean = shape.area[CHANNEL];
+            let a30_min = a30_mean * shape.throats.ratio(CHANNEL);
+            let flare = exit / a30_mean.max(1.0);
+            // Smoothly hand off to explicit LowerLift/LowerTuck deflection so LL=0..3 is monotonic!
+            let rest_w = 1. - smoothstep(0.2, 2.2, slot.deflection);
+            let labio_w = nv
+                * rest_w
+                * (1. - smoothstep(42., 68., a30_min))
+                * smoothstep(1.85, 2.45, flare);
+            if labio_w > 1e-3 && a30_min > 0.5 {
+                let eff_defl = slot.deflection.max(2.5 * labio_w);
+                // Stevens (1998) Table 8.1: physiological labiodental /f,v/ slit area ~16-24 mm²
+                let eff_area = slot.area.min((a30_min * (1. - 0.50 * labio_w)).max(17.5));
+                let width = slot.width.max(shape.width[CHANNEL]).max(12.);
+                let strip = width / NZ as f64;
+                slot.deflection = eff_defl;
+                slot.area = eff_area;
+                slot.width = width;
+                for (j, &frac) in shape.lateral[CHANNEL].iter().enumerate() {
+                    slot.gap[j] = (eff_area * frac / strip).max(0.);
+                }
+            }
+        }
         self.source.update(
-            shape.lip_slot,
-            shape.area[crate::tract::SECTIONS - 1],
+            slot,
+            exit,
             if gain > 0. { mean } else { 0. },
             fs,
         );

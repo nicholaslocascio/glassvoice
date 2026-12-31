@@ -10,6 +10,7 @@ use chimera::math::{cos, sin};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+#[derive(Clone)]
 pub(super) struct Cage {
     pub nodes: [V; COUNT],
     stations: [f64; NX],
@@ -17,7 +18,7 @@ pub(super) struct Cage {
 
 pub(super) fn cage(scan: usize) -> &'static Cage {
     static CAGES: OnceLock<Vec<Cage>> = OnceLock::new();
-    #[derive(Deserialize)]
+    #[derive(Clone, Deserialize)]
     struct Rest {
         ribs: [[f64; 5]; NX],
         stations: [f64; NX],

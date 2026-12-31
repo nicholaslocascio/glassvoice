@@ -37,6 +37,7 @@ impl Registration {
 /// are ordered from inferior to superior, like the network nodes.
 pub const CELLS: usize = 14;
 #[derive(Debug)]
+#[derive(Clone)]
 pub struct Windpipe {
     pub section: [[f64; 3]; CELLS + 1], // x, y, equivalent radius in mm
     pub area: [f64; CELLS],             // cm²

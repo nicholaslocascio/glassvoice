@@ -101,32 +101,102 @@ fn aerodynamic(
     depth: f64,
     fluctuation: f64,
 ) -> ([f64; 3], f64) {
+    aerodynamic_sep(gaps, dp, length, depth, fluctuation, 1.0)
+}
+
+/// Bernoulli pressure across the three cover nodes with Pelorson et al. (1994) /
+/// Liljencrants (1991) mobile flow separation (`c_sep = h_sep / h_min`, bit-exact
+/// with fixed throat separation when `c_sep <= 1.0`). On a diverging closing glottis
+/// (`h_min < h_exit`), the jet stays attached up to `h_sep = min(h_exit, c_sep * h_min)`,
+/// producing physical sub-atmospheric intraglottal Bernoulli suction `dp*(1-(h_sep/h)^2) < 0`
+/// that lowers phonation threshold pressure and deepens mucosal wave phase lag.
+#[inline]
+fn aerodynamic_sep(
+    gaps: [f64; 3],
+    dp: f64,
+    length: f64,
+    depth: f64,
+    fluctuation: f64,
+    c_sep: f64,
+) -> ([f64; 3], f64) {
     let open = gaps[0].min(gaps[1]).min(gaps[2]).max(0.);
     let mut force = [0.; 3];
     let mut a = open.max(0.006);
     let load = dp.abs() * length * depth * 1e-3;
+    if c_sep <= 1.0 || open <= 0. {
+        for j in 0..3 {
+            let i = if dp >= 0. { j } else { 2 - j };
+            let b = gaps[i];
+            let (left, right) = plate(a, b, open);
+            let s = load * HEIGHT[if dp >= 0. { j } else { 3 - j }];
+            if j > 0 {
+                force[if dp >= 0. { i - 1 } else { i + 1 }] += s * left;
+            }
+            force[i] += s * right;
+            if fluctuation != 0. && open > 0. {
+                let noise =
+                    fluctuation * length * depth * 1e-3 * HEIGHT[if dp >= 0. { j } else { 3 - j }];
+                if j > 0 {
+                    force[if dp >= 0. { i - 1 } else { i + 1 }] += noise * (0.5 - left);
+                }
+                force[i] += noise * (0.5 - right);
+            }
+            if b <= open {
+                break;
+            }
+            a = b;
+        }
+        return (force, open);
+    }
+    let seq = if dp >= 0. { [0, 1, 2] } else { [2, 1, 0] };
+    let mut j_min = 0usize;
     for j in 0..3 {
-        let i = if dp >= 0. { j } else { 2 - j };
+        if gaps[seq[j]] <= open + 1e-12 {
+            j_min = j;
+            break;
+        }
+    }
+    let h_target = c_sep * open;
+    let mut h_sep = open;
+    let mut j_sep = j_min;
+    let mut frac_sep = 0.0;
+    for j in (j_min + 1)..3 {
+        let g_prev = gaps[seq[j - 1]];
+        let g_curr = gaps[seq[j]];
+        if g_curr >= h_target {
+            frac_sep = ((h_target - g_prev) / (g_curr - g_prev).max(1e-12)).clamp(0., 1.);
+            h_sep = h_target;
+            j_sep = j;
+            break;
+        } else {
+            h_sep = h_sep.max(g_curr);
+            j_sep = j;
+            frac_sep = 1.0;
+        }
+    }
+    for j in 0..=j_sep {
+        let i = seq[j];
         let b = gaps[i];
-        let (left, right) = plate(a, b, open);
         let s = load * HEIGHT[if dp >= 0. { j } else { 3 - j }];
+        let (left, right) = if j == j_sep && j_sep > j_min && frac_sep < 1.0 {
+            let u = frac_sep;
+            let h_end = a + u * (b - a);
+            let (p0, p1) = plate(a, h_end, h_sep);
+            (u * p0 + u * (1. - u) * p1, u * u * p1)
+        } else {
+            plate(a, b, h_sep)
+        };
         if j > 0 {
-            force[if dp >= 0. { i - 1 } else { i + 1 }] += s * left;
+            force[seq[j - 1]] += s * left;
         }
         force[i] += s * right;
         if fluctuation != 0. && open > 0. {
-            // plate integrates (1 - r²) times each shape function.
-            // The varying kinetic pressure acts with the complementary
-            // r² weights, including the node at the throat itself.
             let noise =
                 fluctuation * length * depth * 1e-3 * HEIGHT[if dp >= 0. { j } else { 3 - j }];
             if j > 0 {
-                force[if dp >= 0. { i - 1 } else { i + 1 }] += noise * (0.5 - left);
+                force[seq[j - 1]] += noise * (0.5 - left);
             }
             force[i] += noise * (0.5 - right);
-        }
-        if b <= open {
-            break;
         }
         a = b;
     }
@@ -207,6 +277,7 @@ impl Folds {
     }
     #[inline]
     fn polygon<const BENCH: bool>(&mut self, dt: f64, dp: f64, q: f64, downstream: f64) -> f64 {
+        let dt_phys = dt;
         let dt = dt / self.scale;
         let surface = self.scale * self.scale;
         let p = self.posture;
@@ -226,7 +297,11 @@ impl Folds {
             // mucosal tension micro-jitter (tau ~ 7 ms), and low-pressure vocal-fry /
             // phrase-final cover slackening (subglottal dp < 450 Pa while adducted).
             let of = self.organic.clamp(0., 2.);
-            let mem = exp(-dt / 0.007);
+            // v103: Neuromuscular motor-unit & mucosal drift time constants evolve in physical
+            // wall-clock seconds (`dt_phys`) when NaturalVoice > 0 rather than rescaled material
+            // time (`dt / scale`), preventing 1.5x faster jitter on smaller female larynges!
+            let dt_org = if self.natural > 0. { dt_phys } else { dt };
+            let mem = exp(-dt_org / 0.007);
             // Lightweight Copy-safe xorshift32 uniform-to-approx-normal draw (unit variance)
             let mut s = if self.organic_seed == 0 { 0x9e37_79b9 } else { self.organic_seed };
             let mut next_u = || {
@@ -236,9 +311,16 @@ impl Folds {
                 (s as f64) * (1.0 / 4294967296.0) - 0.5
             };
             let z = (next_u() + next_u() + next_u() + next_u()) * 1.7320508075688772;
+            let z2 = (next_u() + next_u() + next_u() + next_u()) * 1.7320508075688772;
             self.organic_seed = s;
             self.organic_jitter = mem * self.organic_jitter + sqrt(1. - mem * mem) * z;
-            let q_jit = q * (1. + 0.008 * of * self.organic_jitter.clamp(-2.5, 2.5)).clamp(0.94, 1.06);
+            // v52: Two-timescale physiological 1/f neuromuscular drift (tau = 85 ms, ~2-6 Hz)
+            // alongside fast 7 ms mucosal micro-jitter so vowels breathe organically without pitch lock.
+            let mem_slow = exp(-dt_org / 0.085);
+            self.organic_slow = mem_slow * self.organic_slow + sqrt(1. - mem_slow * mem_slow) * z2;
+            let jit_tot = 0.008 * of * self.organic_jitter.clamp(-2.5, 2.5)
+                + 0.0055 * of * self.organic_slow.clamp(-2.5, 2.5);
+            let q_jit = q * (1. + jit_tot).clamp(0.93, 1.07);
             let fry_p = chimera::math::smoothstep(350., 130., dp.max(0.));
             let fry_g = chimera::math::smoothstep(0.85, 0.25, p.gap_mm);
             let fry_w = fry_p * fry_g * of.min(1.5);
@@ -249,6 +331,12 @@ impl Folds {
         } else {
             (self.elastic, self.viscous, q, 0.)
         };
+        if !BENCH && self.natural > 0. {
+            let a_dp = 1. - exp(-dt_phys / 0.004);
+            self.effort_dp += a_dp * (dp.max(0.) - self.effort_dp);
+        } else {
+            self.effort_dp = 0.;
+        }
         let mut aperture = 0.;
         let surface_mix = if BENCH { 0. } else { self.surface_fraction };
         let mut previous = [0.; 3];
@@ -285,13 +373,52 @@ impl Folds {
             };
             let strip = self.strips[i];
             let gaps = COVER.map(|k| rest[k] + strip[0].x[k] + strip[1].x[k]);
-            let (mut pressure, a) = aerodynamic(
+            let c_sep = if !BENCH && self.natural > 0. {
+                // v100: Pelorson et al. (1994) / Liljencrants (1991) mobile glottal flow
+                // separation (h_sep = 1.20 * h_min on diverging closing phase -> real negative
+                // intraglottal Bernoulli suction, universal across all speakers & registers!).
+                1.0 + 0.20 * self.natural.clamp(0., 1.0)
+            } else {
+                1.0
+            };
+            let (mut pressure, a) = aerodynamic_sep(
                 gaps,
                 dp,
                 length,
                 depth,
                 if BENCH { 0. } else { self.jet_pa },
+                c_sep,
             );
+            if !BENCH && self.natural > 0. && dp > 15. && a > 0.00005 {
+                // v103: Navier-Stokes Reynolds-number-gated Khosla (2007) / Triep-Brücker (2010)
+                // intraglottal shear-layer vortices in true physical time `dt_phys`!
+                // Bernoulli jet speed v_jet = sqrt(2*dp / rho), hydraulic slit diameter D_h = 2*a*scale,
+                // Re = v_jet * D_h / nu (moist 37 C air: rho = 1.14 kg/m^3, nu = 1.67e-5 m^2/s).
+                // Naturally turbulent on high-Re male folds (Re ~ 1800-3000) and laminarized on
+                // lower-Re female & soft-onset folds (Re ~ 500-1200) with ZERO sex-specific multipliers!
+                let nv = self.natural.clamp(0., 1.5);
+                let v_jet = sqrt(2. * dp.min(2500.) / 1.14);
+                let d_h = 2. * a * self.scale;
+                let re = v_jet * d_h / 1.67e-5;
+                let re_w = chimera::math::smoothstep(700., 1800., re);
+                let tau_v = ((p.thickness_mm * self.scale * 1e-3) / v_jet.max(1.0))
+                    .clamp(0.0015, 0.0045);
+                let mem_t = exp(-dt_phys / tau_v);
+                let mut st = if self.organic_seed == 0 { 0x9e37_79b9 } else { self.organic_seed };
+                st ^= st << 13;
+                st ^= st >> 17;
+                st ^= st << 5;
+                self.organic_seed = st;
+                let z = ((st as f64) * (1.0 / 4294967296.0) - 0.5) * 3.4641016151377544;
+                self.strip_turb[i] = mem_t * self.strip_turb[i] + sqrt(1. - mem_t * mem_t) * z;
+                let dp_vort = 0.024 * nv * dp.min(1800.) * re_w * self.strip_turb[i].clamp(-2.8, 2.8);
+                let area_node = length * depth * 1e-3 * 0.3333333333;
+                // Intraglottal vortices act predominantly on the medial/superior cover margin
+                pressure[1] += dp_vort * area_node * 0.65;
+                pressure[2] += dp_vort * area_node * 1.15;
+            } else if !BENCH && self.natural > 0. {
+                self.strip_turb[i] *= 0.96;
+            }
             // The base model uses gauge relative to the downstream
             // space. Restore downstream pressure on the wetted surface
             // and use the transpose of the same map for volume velocity.
@@ -326,6 +453,7 @@ impl Folds {
                 let pen = (-gaps[k]).max(0.);
                 if pen > 0. {
                     let fd = if BENCH { 0. } else { self.fold_damping.clamp(0., 2.) };
+                    let mt = if BENCH { 0. } else { self.thixotropy.clamp(0., 1.5) };
                     let mut force = if fd > 0. {
                         // Progressive Hertzian mucosal cushion (Reinke's space over deep ligament):
                         // soft compliant initial kiss (pen < 0.14 mm) smoothly stiffening into
@@ -334,24 +462,117 @@ impl Folds {
                         let soft = 1.5 / (1. + 0.30 * fd);
                         let cushion = 1. - fd.min(1.) * (0.62 * (1. - hertz));
                         soft * cushion * elastic * K[k] * pen
+                    } else if mt > 0. {
+                        // v58: Decoupled Bhattacharya-Siegmund (2014) C1 Hertzian mucosal contact
+                        // cushion without heavy loud-vowel damping: smooth initial kiss eliminates
+                        // light-contact 6-11 kHz collision buzz on soft syllables while keeping
+                        // deep loud-vowel closure firm!
+                        let hertz = (pen / (pen + 0.00016)).clamp(0., 1.);
+                        let cushion = 1. - 0.52 * mt.min(1.2) * (1. - hertz);
+                        1.5 * cushion * elastic * K[k] * pen
+                    } else if !BENCH && self.natural > 0. {
+                        // v92: Purely elastic Reinke's-space C1 Hertzian mucosal contact cushion
+                        // (Bhattacharya & Siegmund 2014): compliant superficial lamina propria on
+                        // initial touch (pen < 0.14 mm) smoothly stiffening into firm deep vocal
+                        // ligament contact -> reduces excess 2.2x LPC closure impulse skewness
+                        // toward velvety human timbre with ZERO viscous PTP penalty!
+                        let nv_h = self.natural.clamp(0., 1.0);
+                        let hertz = (pen / (pen + 0.00014)).clamp(0., 1.);
+                        let cushion = 1. - 0.42 * nv_h * (1. - hertz);
+                        1.5 * cushion * elastic * K[k] * pen
                     } else {
                         1.5 * elastic * K[k] * pen
                     };
                     if !BENCH && self.contact_damping > 0. {
                         let id = COVER[k];
                         let closing = -(strip[0].v[id] + strip[1].v[id]);
+                        // v103: Hunt & Crossley (1975) continuous C0 viscoelastic mucosal contact:
+                        // damping scales with Hertzian compression `pen / (pen + 0.14 mm)` so
+                        // contact force is strictly 0 at initial touch (`pen = 0+`), eliminating
+                        // the Kelvin-Voigt impact-velocity step spike (excess 1.8-7.5 kHz HF crest)
+                        // while preserving full Reinke's-space dissipation during deep collision!
+                        let hc_w = if self.natural > 0. {
+                            let nv_hc = self.natural.clamp(0., 1.0);
+                            let hertz = (pen / (pen + 0.00014)).clamp(0., 1.);
+                            (1. - nv_hc) + nv_hc * (1.45 * hertz)
+                        } else {
+                            1.0
+                        };
                         force = (force
-                            + self.contact_damping * viscous * 0.5 * CONTACT_CRIT[k] * closing)
+                            + self.contact_damping * hc_w * viscous * 0.5 * CONTACT_CRIT[k] * closing)
                             .max(0.);
+                    }
+                    if !BENCH && self.squeeze_film > 0. {
+                        // v52/v62: Reinke's-space viscous mucus squeeze-film hysteresis (Bhattacharya &
+                        // Siegmund 2014): resists elastic rebound during firm medial collision (scaled
+                        // smoothly with subglottal driving pressure so soft/sad speech stays effortless).
+                        let id = COVER[k];
+                        let opening = (strip[0].v[id] + strip[1].v[id]).max(0.);
+                        if opening > 0. {
+                            let sf_p = chimera::math::smoothstep(280., 560., dp.max(0.));
+                            let sf = self.squeeze_film.clamp(0., 2.) * sf_p;
+                            force = (force - 0.35 * sf * viscous * CONTACT_CRIT[k] * opening).max(0.);
+                        }
                     }
                     contact[k] = force;
                 }
                 contact_total += recruitment * contact[k];
                 load += pressure[k] + recruitment * contact[k];
             }
+            let zip_stiff = if !BENCH && (self.zipper > 0. || self.natural > 0.) {
+                let s = (i as f64 + 0.5) / STRIPS as f64;
+                // v71/v101/v120: Hirano (1974) / Titze (1994) gentle anterior macula-flava
+                // longitudinal stiffness grading (+3.4% anterior -> -3.4% posterior) paired with
+                // gentle ±1.6% mass taper (total ±2.5% A-P eigenfrequency spread) so 3D mucosal
+                // zippering stays smooth without elevating low-pressure vocal-fry PTP!
+                let z_amp = 0.065 * self.zipper.clamp(0., 2.) + 0.085 * self.natural.clamp(0., 1.0);
+                (1. + z_amp * (0.50 - s)).clamp(0.86, 1.14)
+            } else {
+                1.
+            };
+            let abd_damp = if !BENCH && self.agility > 0. {
+                let gap_abd = chimera::math::smoothstep(0.65, 1.35, p.gap_mm);
+                // v123: Physical directional abduction damping — during active glottal ADDUCTION
+                // (PCA off and gap_mm closing, support_speed[1] < 0), release the extra viscous
+                // abduction brake immediately so consonant-to-vowel voicing onset catches the
+                // airstream cleanly without 15-25 ms artificial lag! Abduction (PCA on or opening)
+                // retains full 2.8x voiceless-consonant damping; steady state is 100% unchanged.
+                let adduct_rel = if self.natural > 0. {
+                    self.natural.clamp(0., 1.0)
+                        * chimera::math::smoothstep(-1.0, -12.0, self.support_speed[1])
+                } else {
+                    0.
+                };
+                // v134: Lucero (1999 JASA 105:423) physical glottal-separation abduction damping:
+                // PCA is an arytenoid muscle — it cannot inject 2.8x mucosal viscosity into
+                // adducted vibrating folds before the vocal processes physically begin to part
+                // (gap_mm > 0.25 mm)! Fixes universal -1.6..-2.1 dB premature syllable-offset
+                // truncation across all speakers while keeping abducted voiceless stops/fricatives
+                // crisply damped (100% bit-exact at NaturalVoice == 0).
+                let drv_eff = if self.natural > 0. {
+                    let nv_a = self.natural.clamp(0., 1.0);
+                    let gap_part = chimera::math::smoothstep(0.25, 0.85, p.gap_mm);
+                    self.abduct_drive * ((1. - nv_a) + nv_a * 0.65 * gap_part)
+                } else {
+                    self.abduct_drive
+                };
+                let abd_w = (gap_abd * (1. - adduct_rel)).max(drv_eff);
+                1. + 1.8 * self.agility.clamp(0., 2.) * abd_w
+            } else {
+                1.
+            };
+            let thix_low_p = if !BENCH && self.thixotropy > 0. {
+                // v58: Chan & Titze (1999) shear-thinning Reinke's-space viscoelasticity:
+                // zero extra damping on loud vowels (dp >= 540 Pa), smoothly rising mucosal
+                // viscosity at low subglottal pressure (160-540 Pa) for realistic human PTP
+                // and expressive soft-to-loud dynamic range!
+                self.thixotropy.clamp(0., 1.5) * chimera::math::smoothstep(540., 160., dp.max(0.))
+            } else {
+                0.
+            };
             for (side, edge) in strip.into_iter().enumerate() {
                 let asym_tot = (p.asymmetry + asym_add).clamp(-0.35, 0.35);
-                let factor = q_eff * (1. + if side == 0 { asym_tot } else { -asym_tot });
+                let factor = q_eff * zip_stiff * (1. + if side == 0 { asym_tot } else { -asym_tot });
                 let x = INDEX.map(|k| edge.x[k]);
                 let v = INDEX.map(|k| edge.v[k]);
                 let mut force = [0.; 4];
@@ -367,8 +588,21 @@ impl Folds {
                     } else {
                         1.
                     };
+                    let thix_d = 1. + thix_low_p * [0.85, 0.70, 0.65, 0.15][k];
+                    // v108/v109: Chan & Titze (1999 JASA 106:2008) stretch-consistent vocal-fold
+                    // viscoelasticity on the lightly-damped lower cover margin (k == 0, zeta = 0.10):
+                    // keeps mid/upper cover & body (k = 1..3, already zeta = 0.40) from overdamping
+                    // high soprano mucosal-wave phase lag while preventing lower-cover zeta from
+                    // collapsing into metallic buzz at high CT (85-99%)!
+                    let q_visc = if !BENCH && self.natural > 0. && k == 0 {
+                        let nv_v = self.natural.clamp(0., 1.0);
+                        let q_nat = (factor / 1.35).clamp(0.70, 4.5).powf(0.22);
+                        (1. - nv_v) + nv_v * q_nat
+                    } else {
+                        1.0
+                    };
                     let spring = restoring * (if BENCH { 1. } else { 1. + 1.2e5 * y * y })
-                        + viscous * RESISTANCE[k] * fd * u;
+                        + viscous * RESISTANCE[k] * q_visc * fd * abd_damp * thix_d * u;
                     force[k] -= spring;
                     if k < 3 {
                         force[3] += spring;
@@ -410,7 +644,20 @@ impl Folds {
                     // for recruitment. Change tissue volume at fixed length
                     // and density only for the speaker's added medial height.
                     // In the two-level system depth already includes bulk.
-                    let mass = if BENCH { MASS[k] } else { MASS[k] * self.bulk };
+                    // v119/v120: Gentle Hirano (1974) / Titze (1994) zero-mean anterior-to-posterior
+                    // mucosal thickness/mass taper (-1.6% anterior -> +1.6% posterior) preserving
+                    // low-pressure 280 Pa vocal-fry phonation threshold while aiding A-P zippering.
+                    let mass_taper = if !BENCH && self.natural > 0. {
+                        let s = (i as f64 + 0.5) / STRIPS as f64;
+                        1. + 0.04 * self.natural.clamp(0., 1.0) * (s - 0.50)
+                    } else {
+                        1.
+                    };
+                    let mass = if BENCH {
+                        MASS[k]
+                    } else {
+                        MASS[k] * self.bulk * mass_taper
+                    };
                     self.strips[i][side].v[id] += dt * force[k] * factor / mass;
                 }
                 previous_v[side] = edge.v;
@@ -420,11 +667,16 @@ impl Folds {
                 // Both faces move outward in their own positive direction.
                 // Sum the parallel strips after the whole-length quadrature.
                 let [l, r] = self.strips[i];
+                let closed_atten = if !BENCH && self.squeeze_film > 0. && a <= 1e-6 {
+                    let sf_p = chimera::math::smoothstep(280., 560., dp.max(0.));
+                    1. / (1. + 1.8 * self.squeeze_film.clamp(0., 2.) * sf_p)
+                } else {
+                    1.
+                };
                 for (k, &j) in COVER.iter().enumerate() {
                     let speed = l.v[j] + r.v[j];
-                    for m in 0..2 {
-                        draw[m] += w[m][k] * speed;
-                    }
+                    draw[0] += w[0][k] * speed;
+                    draw[1] += w[1][k] * speed * closed_atten;
                 }
             }
         }
@@ -445,7 +697,8 @@ impl Folds {
         if surface_mix > 0. {
             // End at the vocal processes. The short cartilaginous path
             // behind them is still accounted for separately in port().
-            let panel = passage(previous, [p.rear_mm * 0.001; 3]);
+            let (_, rear_eff) = self.effective_gap_rear();
+            let panel = passage(previous, [rear_eff * 0.001; 3]);
             area += 0.5 * panel[0];
             third += 0.5 * panel[1];
             aperture = (1. - surface_mix) * aperture + surface_mix * area;
@@ -728,6 +981,143 @@ mod tests {
         assert!(
             damped_rebound < elastic_rebound * 0.65 && damped_rebound >= 0.,
             "expected damped rebound ({damped_rebound}) < 65% of elastic ({elastic_rebound})"
+        );
+    }
+
+    #[test]
+    fn pelorson_separation_produces_negative_divergent_suction_and_is_bit_exact_at_one() {
+        let conv = [0.0006, 0.0004, 0.0002];
+        let div = [0.0002, 0.0003, 0.0005];
+        // Bit-exact at c_sep = 1.0
+        assert_eq!(
+            aerodynamic(div, 800., 0.015, 1.0, 0.),
+            aerodynamic_sep(div, 800., 0.015, 1.0, 0., 1.0)
+        );
+        // Convergent glottis already separates at exit: c_sep = 1.2 matches c_sep = 1.0
+        let (fc1, _) = aerodynamic_sep(conv, 800., 0.015, 1.0, 0., 1.0);
+        let (fc2, _) = aerodynamic_sep(conv, 800., 0.015, 1.0, 0., 1.2);
+        for k in 0..3 {
+            assert!((fc1[k] - fc2[k]).abs() < 1e-12);
+        }
+        // Divergent closing glottis: c_sep = 1.2 attaches past throat -> negative Bernoulli suction!
+        let (fd1, _) = aerodynamic_sep(div, 800., 0.015, 1.0, 0., 1.0);
+        let (fd2, _) = aerodynamic_sep(div, 800., 0.015, 1.0, 0., 1.2);
+        assert!(fd2[0] < fd1[0], "throat should feel suction: {fd2:?} vs {fd1:?}");
+        assert!(fd2[1] < 0., "diverging middle node should feel negative suction: {fd2:?}");
+        assert!(fd2[2] <= 1e-12, "separated upper node has no positive pressure: {fd2:?}");
+    }
+
+    #[test]
+    fn hunt_crossley_contact_is_continuous_at_initial_touch_and_dissipates_rebound() {
+        let dt = 1. / 96000.;
+        // At grazing initial contact (pen = 1e-6 m, inward v = -0.4 m/s), Hunt-Crossley
+        // (NaturalVoice = 1) eliminates the Kelvin-Voigt step impulse while still dissipating
+        // rebound over a full collision!
+        let run = |nv: f64| {
+            let mut f = Folds::default();
+            f.select_layers(true);
+            f.posture.gap_mm = 0.0;
+            f.posture.rear_mm = 0.0;
+            f.contact_damping = 1.0;
+            f.natural = nv;
+            for s in &mut f.strips {
+                s[0].x[0] = -0.5e-6;
+                s[1].x[0] = -0.5e-6;
+                s[0].v[0] = -0.4;
+                s[1].v[0] = -0.4;
+            }
+            f.step(dt, 0., 0.);
+            let first_tick_contact = f.contact_n;
+            let mut max_rebound = 0.0f64;
+            for _ in 0..400 {
+                f.step(dt, 0., 0.);
+                max_rebound = max_rebound.max(f.strips[2][0].v[0]);
+            }
+            (first_tick_contact, max_rebound)
+        };
+        let (kv_touch, kv_rebound) = run(0.0);
+        let (hc_touch, hc_rebound) = run(1.0);
+        assert!(
+            hc_touch < kv_touch * 0.10,
+            "Hunt-Crossley initial-touch impulse ({hc_touch}) must be <10% of Kelvin-Voigt ({kv_touch})"
+        );
+        assert!(
+            hc_rebound < 0.30 && hc_rebound >= 0.0,
+            "Hunt-Crossley must still dissipate collision rebound ({hc_rebound} vs KV {kv_rebound})"
+        );
+    }
+
+    #[test]
+    fn adduction_releases_abduction_braking_for_faster_voicing_onset() {
+        // When the glottis is actively adducting (gap_mm = 1.2 mm, support_speed[1] = -20 mm/s,
+        // abduct_drive = 0), NaturalVoice=1 releases the 2.8x abduction viscous brake immediately
+        // so the cover retains higher kinetic velocity than when statically abducted, while
+        // NaturalVoice=0 remains bit-exact with legacy directionless braking!
+        let dt = 1. / 96000.;
+        let run = |nv: f64, support_v: f64| -> f64 {
+            let mut f = Folds::default();
+            f.select_layers(true);
+            f.posture.gap_mm = 1.2;
+            f.posture.rear_mm = 1.2;
+            f.agility = 1.0;
+            f.abduct_drive = 0.0;
+            f.natural = nv;
+            f.support_speed[1] = support_v;
+            for s in &mut f.strips {
+                s[0].v[0] = 0.5;
+                s[1].v[0] = 0.5;
+            }
+            for _ in 0..80 {
+                f.step(dt, 0., 0.);
+            }
+            f.strips[2][0].v[0].abs()
+        };
+        assert_eq!(
+            run(0.0, 0.0),
+            run(0.0, -20.0),
+            "NV=0 must stay bit-exact regardless of adduction velocity"
+        );
+        let stat_nat = run(1.0, 0.0);
+        let adduct_nat = run(1.0, -20.0);
+        assert!(
+            adduct_nat > stat_nat * 1.05,
+            "active adduction must release viscous abduction brake: adduct={adduct_nat} vs static={stat_nat}"
+        );
+    }
+
+    #[test]
+    fn adducted_folds_ignore_premature_pca_viscous_brake_until_glottis_parts() {
+        // When PCA begins firing (abduct_drive = 1.0) while the folds are still adducted
+        // (gap_mm = 0.10 mm), NaturalVoice=1 must NOT slam a 2.8x artificial viscous brake
+        // onto the vibrating cover (preserving Lucero 1999 natural phonation offset taper),
+        // whereas physically abducted folds (gap_mm = 1.10 mm) remain crisply damped!
+        let dt = 1. / 96000.;
+        let run = |gap_mm: f64, nv: f64| -> f64 {
+            let mut f = Folds::default();
+            f.select_layers(true);
+            f.agility = 1.0;
+            f.abduct_drive = 1.0;
+            f.natural = nv;
+            f.posture.gap_mm = gap_mm;
+            for s in &mut f.strips {
+                s[0].v[0] = 0.5;
+                s[1].v[0] = 0.5;
+            }
+            for _ in 0..80 {
+                f.step(dt, 0., 0.);
+            }
+            f.strips[2][0].v[0].abs()
+        };
+        let add_nat = run(0.10, 1.0);
+        let add_leg = run(0.10, 0.0);
+        let abd_nat = run(1.10, 1.0);
+        assert!(
+            add_nat > add_leg * 1.04,
+            "adducted folds under NV=1 must resist premature PCA viscous braking: nat={add_nat} vs leg={add_leg}"
+        );
+        assert!(
+            abd_nat < add_nat * 0.94,
+            "physically abducted folds must still damp crisply: abd={abd_nat} vs add={add_nat}"
         );
     }
 }

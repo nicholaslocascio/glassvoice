@@ -42,6 +42,7 @@ fn read(data: &mut &[u8]) -> Packed {
     gram
 }
 
+#[derive(Clone)]
 struct Patch {
     mass: Packed,
     depth: Packed,
@@ -51,6 +52,7 @@ struct Patch {
     difference: f64,
     local: f64,
 }
+#[derive(Clone)]
 pub(super) struct Strips {
     patches: Vec<Patch>,
     detail: f64,

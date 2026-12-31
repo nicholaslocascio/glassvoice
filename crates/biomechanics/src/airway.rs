@@ -9,7 +9,7 @@ use chimera::airway::network::{
 use chimera::math::{PI, exp, smoothstep, sqrt};
 use chimera::physics::{C_SOUND, CM_H2O, RHO, WALL_NASAL, WALL_SOFT, WALL_TRACHEA};
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct NasalPassage {
     area: [f64; 16],
     maxillary: f64,
@@ -20,6 +20,7 @@ fn nasal_data() -> &'static [[NasalPassage; 2]; 2] {
 }
 use crate::registration::{CELLS, Registration, Windpipe};
 pub const STATIONS: usize = SECTIONS + CELLS + 1;
+#[derive(Clone)]
 pub struct Airway {
     pub net: AirwayNetwork,
     block: BlockGeometry,
@@ -39,7 +40,10 @@ pub struct Airway {
     extra: [f64; 5],
     coef: [f64; 5],
     pub nose: [usize; 2],
-    nasopharynx: usize,
+    pub(crate) nasopharynx: usize,
+    sphenoid_port: usize,
+    frontal_ports: [usize; 2],
+    sinus_mask: f64,
     nasal: Tube,
     passages: [Tube; 2],
     subject: usize,
@@ -183,6 +187,16 @@ impl Airway {
                 .wall(Some(WALL_NASAL))
                 .perimeter(1.35),
         );
+        // v54: Anatomical sphenoid sinus (5.5 mL, ostium 0.075 cm^2, ~1150 Hz, Dang & Honda 1996).
+        // Starts sealed (area = 0.0 -> bit-exact v53 when SinusMask == 0).
+        let sphenoid_cav = net.add_cavity("sphenoid sinus", 5.5, None);
+        let sphenoid_port = net.add_port(
+            nasal.node(1),
+            sphenoid_cav,
+            PortSpec::new(0., 0.45)
+                .kinetic(0., 0.)
+                .no_half_sections(),
+        );
         let nasal3d = three_d.then(|| net.add_pressure_node("3D velar pressure"));
         let velum = net.add_port(
             nasal3d.unwrap_or_else(|| tract.unwrap().node(15)),
@@ -190,6 +204,7 @@ impl Airway {
             PortSpec::new(0., 0.92).kinetic(0.3, 0.8),
         );
         let mut nose = [0; 2];
+        let mut frontal_ports = [0; 2];
         let passages = std::array::from_fn(|i| {
             let d = &nasal_data()[shape.subject][i];
             let path = net.add_tube(
@@ -209,6 +224,16 @@ impl Airway {
                 path.node(7),
                 sinus,
                 PortSpec::new(0.064, 0.55)
+                    .kinetic(0., 0.)
+                    .no_half_sections(),
+            );
+            // v55: Bilateral anatomical frontal sinuses (~4.5 mL, ostium 0.045 cm^2, L=0.85 cm,
+            // ~720 Hz Helmholtz zero, Dang & Honda 1996); starts sealed (0.0 -> bit-exact at SinusMask=0).
+            let frontal = net.add_cavity("frontal sinus", [4.6, 4.2][i], None);
+            frontal_ports[i] = net.add_port(
+                path.node(4),
+                frontal,
+                PortSpec::new(0., 0.85)
                     .kinetic(0., 0.)
                     .no_half_sections(),
             );
@@ -237,6 +262,9 @@ impl Airway {
             coef,
             nose,
             nasopharynx: nasal.first_node(),
+            sphenoid_port,
+            frontal_ports,
+            sinus_mask: 0.,
             nasal,
             passages,
             subject: shape.subject,
@@ -348,6 +376,17 @@ impl Airway {
             };
             for &t in &self.subglottal_tubes {
                 self.net.set_tube_wall(t, w);
+            }
+        }
+    }
+    pub fn set_sinus_mask(&mut self, mask_frac: f64) {
+        let m = mask_frac.clamp(0., 1.5);
+        if (m - self.sinus_mask).abs() > 1e-6 {
+            self.sinus_mask = m;
+            // Open anatomical sphenoid (~0.075 cm^2) & bilateral frontal (~0.045 cm^2) ostia.
+            self.net.set_port_target(self.sphenoid_port, 0.075 * m);
+            for &fp in &self.frontal_ports {
+                self.net.set_port_target(fp, 0.045 * m);
             }
         }
     }

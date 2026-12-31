@@ -1,7 +1,9 @@
 /* Glassvoice 100% In-Browser WebAssembly Synthesis Worker
  * Runs SIMD Rust-WASM neural models (Duration56 284 KB + Pure 3D v33 Direct-384 7.00 MB
- * + Fast 3.2 MB v33 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v49 physical
- * synthesis (live-sim.wasm) completely client-side with ZERO backend server and ZERO neural vocoder! */
+ * + Fast 3.2 MB v33 3.17 MB + FastInverseV6-TR 2.66 MB) + genuine Moving 3D v141 pure
+ * first-principles physical synthesis (live-sim.wasm.gz: N=32 3D MRI FEM to 14 kHz,
+ * Fujimura-Lindqvist wet mucosa, 4th-order Kolmogorov 16-24 kHz continuum, sequential
+ * 2-stage Stevens stops) completely client-side with ZERO neural vocoder and ZERO post-EQ! */
 "use strict";
 
 const RATE = 48000;
@@ -90,23 +92,36 @@ const BIOMECH_SPAN = BIOMECH_HI.map((hi, i) => hi - BIOMECH_LO[i]);
 const SPK_LO = [9.0, 55.0, 80.0, 88.0, 2.0, 0.0];
 const SPK_HI = [20.5, 140.0, 102.0, 118.0, 42.0, 16.0];
 
+// 100% Pure First-Principles v141 3D Vocal-Tract Physics Baseline
+// ZERO legacy post-EQ, ZERO studio booth, ZERO fake hiss/noise injectors!
 const V12_BASE = {
   Scan: 0, TongueDrive: 0, JawDrive: 0, MouthDrive: 0, PalateDrive: 0,
   FoldDrive: 1, ChestDrive: 0, Trajectory: 1, Cycle: 0, Inhale: 0, NeckContact: 1,
   StripDetail: 100, ConstrictionLoss: 100, JetGlottis: 18, FoldSize: 18.6,
   FoldLayers: 2, CoverFlow: 100, FoldTaper: 4, BodyLoad: 48, AxialLoss: 22,
-  ContactDamping: 80, JetWake: 100, JetLoad: 4.0, JetMouth: 18, WallSound: 50,
-  WallLocality: 100, MotorUnits: 16, LarynxVariation: 1.2, SupportVariation: 1.6,
+  ContactDamping: 75, JetWake: 100, JetLoad: 4.0, JetMouth: 18, WallSound: 0,
+  WallLocality: 100, MotorUnits: 14, LarynxVariation: 0.9, SupportVariation: 1.1,
   Asymmetry: 0, IncisorJet: 25, FoldStiffness: 78, FoldBulk: 106, TractScale: 89,
-  ArticSpeed: 155, TractDamping: 20, FoldDamping: 0, JetClarity: 175,
+  ArticSpeed: 185, TractDamping: 20, FoldDamping: 0, JetClarity: 100,
   ReturnPhase: 16, GlottalChink: 0, PharynxWidth: 98, OralWidth: 102, NasalWidth: 100,
-  PlosiveBurst: 65, FormantDamping: 45, LowFormantDamp: 10, AcousticSpace: 0,
-  NasalDamp: 40, StudioBooth: 155, Allometry: 100, OpenSmooth: 120, GlottalInert: 280,
-  SlitViscRatio: -35, BaffledRad: 360, WallYield: 120, AirwayAllom: 100,
-  LaminaAllom: 100, CoverShear: -15, PistonMix: 100, ModalBreath: 25,
-  WhisperAbduct: 100, SubLowFloor: 150, BoothTail: 120, BoothDiffuse: 400, HeadAllom: 160,
-  CardioidProx: 140, PopSilk: 100, CloseMicProx: 50, FalseFolds: 12, ChestRad: 85,
-  ChestLarynx: 95, MucosalRound: 140, GlottalTexture: 200,
+  PlosiveBurst: 100, FormantDamping: 0, LowFormantDamp: 0, AcousticSpace: 0,
+  NasalDamp: 70, ThermalLoss: 40, NaturalVoice: 100, AnatRefine: 100,
+  Allometry: 100, OpenSmooth: 240, GlottalInert: 340,
+  GlottalRecovery: 100, BaffledRad: 240, WallYield: 145, AirwayAllom: 100,
+  LaminaAllom: 100, CoverShear: -15, WhisperAbduct: 100,
+  FalseFolds: 12, ChestRad: 85, ChestLarynx: 60, MucosalRound: 135,
+  EpiRecovery: 100, FoldZipper: 70, MucosaBand: 55, PiriformFossa: 65,
+  BreathFlow: 50, PeriodReturn: 65, OrganicFolds: 28, VenaShimmer: 45, ChinkSync: 90,
+  SubglottalYield: 120, TissueContrast: 100, VoicingAgility: 75, SqueezeFilm: 0,
+  OpenGlottisDamp: 6, LarynxCavities: 45, SublingualCavity: 55, BuccalCavity: 25,
+  SubglottalCoupling: 30, SinusMask: 70, TorsoBounce: 25, LocalStretch: 80,
+  EffortDynamics: 100, CavityAllom: 100,
+  // Explicitly zero all legacy post-EQ, booth, and synthetic hiss controls
+  CardioidProx: 0, CloseMicProx: 0, PopSilk: 0, GlottalXover: 0, GlottalTexture: 0,
+  FemaleBreath: 0, StudioBooth: 0, BoothTail: 0, BoothDiffuse: 0, SkullBaffle: 0,
+  MicProximity: 0, TorsoBaffle: 0, HeadAllom: 0, PistonMix: 0, GlottalAir: 0,
+  ModalBreath: 0, SlitViscRatio: 0, TractAreaAllom: 0, FemaleTract: 0,
+  ConsonantBody: 0, LipDiffract: 0, MucosaThixotropy: 0,
 };
 
 // Precompute exact 12-DCT cosine basis over interior sections 1..29 (29 slices)
@@ -690,9 +705,20 @@ async function fetchBytes(url, label) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
+async function fetchWasmMaybeGzip(url, label) {
+  const raw = await fetchBytes(url, label);
+  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) {
+    postMessage({ type: "status", text: `Decompressing ${label}…` });
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([raw]).stream().pipeThrough(ds);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return raw;
+}
+
 async function ensureSim() {
   if (simWasm) return;
-  const bytes = await fetchBytes("live-sim.wasm?v=46", "Moving 3D v46 physics WASM");
+  const bytes = await fetchWasmMaybeGzip("live-sim.wasm.gz?v=141", "Moving 3D v141 physics WASM");
   const inst = await WebAssembly.instantiate(bytes, {});
   simWasm = inst.instance.exports;
   const ptr = simWasm.schema();
@@ -803,8 +829,8 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
   simWasm.set(simSpecIdx["FoldStiffness"], stiff);
   simWasm.set(simSpecIdx["TractScale"], tsPct);
   simWasm.set(simSpecIdx["FoldBulk"], bulk);
-  // v49 calibrated physics: Titze-Hunter (2007) vocalis-allometry ChestLarynx=95% (physiological male TA isometric force + convergent glottis -> +5.8 dB deeper male chest bass, H1-A1 within 0.10 dB of real human, ex03 +0.114 UTMOS!) + 2nd-order Fant LF MucosalRound=140% + Klatt (1990) F0-synchronous 1.45-5.2 kHz GlottalTexture=200% + Sundberg/Fant ChestRad=85% + Titze GlottalInert=280% + FalseFolds=12% + BaffledRad=360% + NasalDamp=40% + BoothDiffuse=400% + CloseMicProx=50% + CardioidProx=140% + PopSilk=100% + HeadAllom=160% + BoothTail=120% + SubLowFloor=150% + WallSound=50% + WhisperAbduct=100% + StudioBooth=155% + LaminaAllom=100% + CoverShear=-15% + PistonMix=100% + ModalBreath=25% + WallYield=120% + SlitViscRatio=-35% + AirwayAllom=100% + OpenSmooth=120% + ReturnPhase(1.75x+38us) + Allometry=100% + Hawks-Miller F1-F4 damping(10%/45%) + GlottalChink(+4%)
-  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 38.0, 10.0, 260.0));
+  // v141 pure first-principles 3D MRI FEM physics (N=32 to 14 kHz, wet mucosa, 4th-order Kolmogorov 16-24 kHz continuum, sequential Stevens stops — ZERO post-EQ, ZERO fake hiss)
+  simWasm.set(simSpecIdx["ReturnPhase"], clamp(rp * 1.75 + 54.0, 10.0, 260.0));
   simWasm.set(simSpecIdx["TractDamping"], Math.max(td, 20.0));
   if (extraBase) {
     for (const [k, v] of Object.entries(extraBase)) {
@@ -817,7 +843,7 @@ function renderV26InWasm(preset, ctrl, scans, modes, dct, T, extraBase, whisperM
     const cb = t * NCTRL;
     for (let k = 0; k < NCTRL; k++) {
       let v = ctrl[cb + k];
-      if (k === 25 && !whisperMode) v = clamp(v + 4.0, 0.0, 35.0);
+      if (k === 25 && !whisperMode) v = clamp(v + 5.0, 0.0, 35.0);
       simWasm.set(simBiomechIdxs[k], v);
     }
     simWasm.set(simScanIdx, scans[t]);
@@ -972,10 +998,10 @@ self.onmessage = async (ev) => {
         type: "progress",
         pct: 5,
         stage: quality === "studio"
-          ? "Running Pure 3D v33 (7.0 MB) + Studio v23c (3D Physics v49 + 4.5 MB Sharpener)…"
+          ? "Running Pure 3D v141 (7.0 MB) + Studio v23c (3D Physics v141 + 4.5 MB Sharpener)…"
           : (quality === "hd"
-            ? "Running Pure 3D v33 Direct-384 (7.0 MB · 3.85 UTMOS · 6.23% nw-WER · 2.76% CER · +5.8 dB chest bass · 3D Physics v49 · WASM SIMD)…"
-            : "Running Fast 3.2 MB v33 (3.89 UTMOS · default 3.98 · 9.39% nw-WER · 3D Physics v49 · WASM SIMD)…"),
+            ? "Running Pure 3D Physics v141 (7.0 MB · N=32 3D MRI FEM · Zero Vocoder · Zero Post-EQ · WASM SIMD)…"
+            : "Running Fast 3.2 MB + Pure 3D Physics v141 (Zero Post-EQ · WASM SIMD)…"),
       });
       const tNN = performance.now();
 
